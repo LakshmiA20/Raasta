@@ -1,5 +1,9 @@
 # Implementation plan and phase gates
 
+## Current status — Phase 4 finalization
+
+The dynamic task entry, transient workspace, task-aware conversation, and application-controlled checkpoint behavior described below are implemented. Phase 4E.1 and 4E.2 close generated-plan safety and stale-response handling. The task-specific Phases 5–7 remain deferred and are not part of this finalization.
+
 ## Working method
 
 Implement one phase at a time. Before each phase, state its scope and gate. After implementation, run automated checks and manual smoke checks, report files changed/issues/gate status, and wait for approval before continuing. A failed gate blocks the next phase.
@@ -186,22 +190,21 @@ This user-approved phase audits and hardens the existing primary journey. It doe
 
 The user-approved expansion preserves the existing demo login, Groq provider, voice adapter, bank address workspace, chatbot, and local fallback. Complete one phase and its verification gate before starting the next.
 
-### Phase 2 — Dynamic task entry and generation (current)
+### Phase 2 — Dynamic task entry and generation (completed)
 
 - Keep the demo login and present the task-entry landing page after login.
 - Accept voice and typed task requests through the same flow.
 - Add a strict Groq task-generation endpoint returning a dynamic title, description, category, original request, and checkpoint draft, or a clarification question.
-- Show a task-plan preview; do not persist a generated plan or imply it is a complete workspace.
+- Open a valid plan directly in a transient dynamic task workspace; generated plans are not persisted.
 - Preserve the local bank address journey when task generation is unavailable and the request clearly matches it.
 
-**Gate:** focused API/provider and client-validation tests, full existing tests, TypeScript check, production build, Compose configuration, and browser smoke checks for generated preview, clarification/error, and the legacy bank fallback.
+**Gate:** focused API/provider and client-validation tests, full existing tests, TypeScript check, production build, Compose configuration, and browser checks for task generation, workspace actions, clarification/error, and the legacy bank fallback.
 
-### Later phases
+### Deferred task roadmap (not completed by this Phase 4 finalization)
 
-4. Pass current-task and checkpoint context to the existing chatbot while retaining its safe action/confirmation path.
-5. Add separate task history and task-specific navigation.
-6. Prepare the PostgreSQL schema and server persistence integration without assuming credentials. Enforce per-user data access only after proper backend authentication is introduced; the current demo login is not sufficient.
-7. Run complete regression and end-to-end verification.
+- Task Phase 5: add separate task history and task-specific navigation.
+- Task Phase 6: prepare PostgreSQL schema and server persistence without assuming credentials. Enforce per-user data access only after proper backend authentication is introduced; the current demo login is not sufficient.
+- Task Phase 7: complete submission-wide regression, deployment, and recording work.
 
 ### Phase 3A — Reusable dynamic task workspace
 
@@ -221,5 +224,53 @@ The user-approved expansion preserves the existing demo login, Groq provider, vo
 - Keep the legacy journey context builder and bank chatbot path unchanged; do not add UI, persistence, or API contract changes in this phase.
 
 **Verification gate:** focused tests cover per-task append/read/clear isolation, task context fields and completion state, bounded recent messages, cross-task exclusion, and sensitive-content filtering; full tests, TypeScript check, and production build pass.
+
+### Phase 4 Round 1 — Task-aware AI backend integration
+
+- Add an explicit journey/task discriminator to chat context while continuing to accept the legacy untagged journey request.
+- Validate task metadata, ordered checkpoint completion state, language, recent task-scoped conversation, request size, and sensitive content at `/api/chat`.
+- Extend the existing Groq provider boundary with a task-specific prompt and strict structured response validation; task responses cannot suggest checklist mutations.
+- Connect the dynamic task workspace to the shared provider for typed and voice questions, keeping its bounded conversation in memory and separate from legacy journey history.
+- Preserve the bank journey’s existing chatbot, action confirmation, provider behavior, and fallback.
+
+**Verification gate:** task chat sends the original request, task details, all checkpoint states, and only bounded same-task history; malformed/sensitive requests and task action suggestions are rejected; focused provider/API/client tests, full tests, TypeScript check, and production build pass; legacy journey chat/action tests remain green.
+
+### Phase 4C — Application-controlled task checkpoint actions
+
+- Let users mark individual generated-task checkpoints complete and undo completion.
+- Keep checkpoint state in the in-memory task workspace, separate from task conversation state and unavailable for AI-driven mutation.
+- Calculate progress and the first pending checkpoint from current state, updating the workspace immediately after each action.
+- Treat repeated completion/reopen operations as no-ops and reject missing or ambiguous checkpoint IDs.
+- Keep generated task state separate from the legacy bank journey and its store.
+
+**Verification gate:** focused tests cover completion, undo, progress, next-pending selection, invalid/duplicate IDs, and idempotent operations; full tests and production build pass; bank-chat and legacy journey behavior remain unchanged.
+
+### Phase 4D — Task progress and AI conversation integration
+
+- Build every task-chat context from the latest in-memory task snapshot, including completion states, derived progress, and the first pending checkpoint.
+- Resolve ordinal checkpoint references such as first, second, and last against the ordered checkpoint list.
+- Have the API recompute progress and references from validated checkpoints and the latest message before provider use.
+- Guide “what next” from the first pending checkpoint, acknowledge an all-complete plan, and acknowledge completion claims without mutating state.
+- Keep task-scoped conversation history isolated and Groq advisory-only.
+
+**Verification gate:** tests cover updated checkpoint state, next-step and ordinal references, completed plans, non-mutating completion claims, task conversation isolation, task-generation/checkpoint regression, and bank-chat regression; full tests and production build pass.
+
+### Phase 4E.1 — Generated task plan safety validation (completed)
+
+- Apply the existing sensitive-output checks to generated task titles, descriptions, and every checkpoint title and description in both client and API validation.
+- Reject unsafe plans without displaying or exposing the provider's raw content; keep valid plans and general identity-procedure guidance usable.
+- Validate clarification text before presenting it.
+
+**Verification gate:** unit and API tests reject sensitive values in each generated field, accept safe identity-procedure guidance, and return a bounded, understandable invalid-plan error.
+
+### Phase 4E.2 — Task conversation concurrency and final regression (completed)
+
+- Invalidate in-flight task-chat responses when a checkpoint is completed or reopened, without changing task identity, task-scoped conversation history, or the bank journey.
+- Verify the actual dynamic workspace, authentication/navigation, task-aware chat, and legacy bank fallback/chat through existing Playwright coverage.
+- Run `npm test`, `npm run check`, `npm run build`, `npm run test:e2e`, and `git diff --check`; report live AI, real microphone, Docker, and accessibility status separately.
+
+**Verification gate:** delayed mocked responses after both checkpoint completion and reopening are never rendered; the five required commands pass; any environmental block and live-integration limitation is recorded accurately.
+
+**Finalization result:** all five required commands passed. `npm test` passed 92 tests, including API/provider and client validation cases; `npm run check` and `npm run build` passed; `npm run test:e2e` passed all 8 Playwright tests, including the delayed-response regression and bank fallback/chat; `git diff --check` passed. A non-sensitive live Groq task-generation and task-chat smoke test also succeeded. Real microphone hardware, Docker runtime, comprehensive accessibility, and participant testing are not claimed as verified.
 
 Live institutional integrations, universal process coverage, guaranteed outcomes, and production infrastructure remain out of scope. The income-certificate journey remains deferred until the primary product flow is complete and verified.

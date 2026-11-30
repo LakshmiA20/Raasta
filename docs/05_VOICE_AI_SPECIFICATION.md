@@ -55,9 +55,11 @@ Only the journey store commits `journey-created` or an accepted `proposed-update
 
 The deterministic path remains the no-key and failure fallback for the core demo. It uses local rules and curated content:
 
-Voice and typed task entry share the `POST /api/tasks/generate` path. The endpoint accepts a bounded, non-sensitive message and supported language; strict structured output supplies a dynamic title, description, category, original request, and 3–8 checkpoint suggestions, or one clarification question with no plan. The backend and frontend validate the result. Generated titles and checkpoints are not hardcoded and are labeled illustrative. No task is persisted or opened as a mutable workspace in the task-plan preview phase.
+Voice and typed task entry share the `POST /api/tasks/generate` path. The endpoint accepts a bounded, non-sensitive message and supported language; strict structured output supplies a dynamic title, description, category, original request, and 3–8 checkpoint suggestions, or one clarification question with no plan. The backend and frontend validate the result, including generated titles, descriptions, and checkpoint text for sensitive values. A valid plan opens a transient dynamic task workspace directly, where the user can complete or reopen checkpoints and see progress and the next pending checkpoint. Generated task data is not persisted.
 
 If generation is unavailable, the deterministic local path may open the existing bank address guide only when the request clearly matches it. Other requests remain on the landing page with an actionable error/clarification; the app must not silently create an unrelated bank task. The existing `/api/intent` path remains available for compatibility during the incremental migration.
+
+Task-chat requests are built from the current in-memory task snapshot for every message, including checkpoint completion, derived progress, the first pending checkpoint, and any resolved ordinal checkpoint reference. The server recomputes derived fields before calling Groq. Groq remains advisory: a user’s conversational claim that they completed a checkpoint is acknowledged with a reminder to mark it in the workspace; only the application’s checkpoint controls change state.
 
 - Retain the curated bank address/KYC path as a no-key fallback.
 - Questions about address proof, form fields, submission, and next steps.

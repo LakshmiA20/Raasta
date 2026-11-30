@@ -1,6 +1,14 @@
 export const MAX_MESSAGE_LENGTH = 1600
 export const MAX_CONTEXT_BYTES = 24 * 1024
-const taskSensitiveMessagePattern = /\b(otp|one time password|pin|password|passcode|cvv|bank login|account number|credential|aadhaar\s+(?:number|no\.?)|aadhar\s+(?:number|no\.?)|passport\s+(?:number|no\.?)|pan\s+(?:number|no\.?))\b/i
+const taskSensitiveMessagePattern = /\b(otp|one time password|pin|password|passcode|cvv|bank login|account number|credential|aadhaar\s+(?:number|no\.?)|aadhar\s+(?:number|no\.?)|passport\s+(?:number|no\.?)|pan\s+(?:number|no\.?|is))\b/i
+const taskCredentialValuePatterns = [
+  /\b(?:my|our|your)\s+(?:otp|one[\s-]?time password|pin|password|passcode|account number|account credentials?|credentials?|cvv|bank login)\s+(?:is|are|:|=)\s*\S{3,}/i,
+  /\b(?:otp|one[\s-]?time password|pin|password|passcode|account number|account credentials?|credentials?|cvv|bank login)\s*[:=]\s*\S{3,}/i,
+  /\b(?:otp|one[\s-]?time password|pin|account number)\s+(?:is\s+)?\d{4,}\b/i,
+]
+const taskIdentityValuePattern = /\b(?:aadhaar|aadhar|passport(?:\s+(?:number|no\.?))?|pan(?:\s+(?:card|number|no\.?))?|tax id|identity number)\b(?:\s+(?:number|no\.?))?\s*(?:(?:is|are|:|=)\s*)?(?:\d{4,}|[A-Z]{5}\d{4}[A-Z]|[A-Z]{1,3}\d{5,})\b/i
+const taskPanIdentifierPattern = /\b[A-Z]{5}\d{4}[A-Z]\b/i
+const taskOutputLongNumberPattern = /\b\d{8,}\b/
 const taskCategories = new Set(['banking', 'government_id', 'application', 'licensing', 'other'])
 
 export function validateTaskGenerationRequest(body) {
@@ -27,18 +35,24 @@ export function validateAITaskOutput(value) {
     || !(value.clarification_question === null || boundedString(value.clarification_question, 300))) return null
 
   if (value.status === 'clarification') {
-    if (!boundedString(value.clarification_question, 300) || value.checkpoints.length !== 0) return null
+    if (!boundedString(value.clarification_question, 300)
+      || containsSensitiveTaskOutput(value.clarification_question)
+      || value.checkpoints.length !== 0) return null
     return { status: 'clarification', task_title: '', task_description: '', task_category: value.task_category, original_user_request: value.original_user_request.trim(), checkpoints: [], clarification_question: value.clarification_question.trim() }
   }
 
   if (!boundedString(value.task_title, 120)
+    || containsSensitiveTaskOutput(value.task_title)
     || !boundedString(value.task_description, 500)
+    || containsSensitiveTaskOutput(value.task_description)
     || value.clarification_question !== null
     || value.checkpoints.length < 3
     || value.checkpoints.length > 8
     || !value.checkpoints.every((checkpoint) => isRecord(checkpoint)
       && boundedString(checkpoint.title, 160)
-      && boundedString(checkpoint.description, 500))) return null
+      && !containsSensitiveTaskOutput(checkpoint.title)
+      && boundedString(checkpoint.description, 500)
+      && !containsSensitiveTaskOutput(checkpoint.description))) return null
   return {
     status: 'ready',
     task_title: value.task_title.trim(),
@@ -70,6 +84,7 @@ export function validateAIIntentOutput(value) {
   return { ...value, response: value.response.trim(), clarificationQuestion: value.clarificationQuestion?.trim() || null }
 }
 const roles = new Set(['user', 'raasta'])
+const taskRoles = new Set(['user', 'assistant'])
 const statuses = new Set(['active', 'complete'])
 const stepStatuses = new Set(['upcoming', 'current', 'complete'])
 const actionTypes = new Set(['complete_step', 'reopen_step', 'navigate_next', 'navigate_previous', 'navigate_to_step'])
@@ -78,6 +93,40 @@ const sensitiveMessagePattern = /\b(otp|one time password|pin|password|passcode|
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const boundedString = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max
+const redactLongNumbers = (text) => text.replace(/\b\d{8,}\b/g, '[redacted number]')
+const containsTaskSensitiveContent = (text) => taskCredentialValuePatterns.some((pattern) => pattern.test(text))
+  || taskIdentityValuePattern.test(text)
+  || taskPanIdentifierPattern.test(text)
+const containsSensitiveTaskOutput = (text) => containsTaskSensitiveContent(text)
+  || taskOutputLongNumberPattern.test(text)
+
+function taskGuidanceState(checkpoints, message) {
+  const completed = checkpoints.filter((checkpoint) => checkpoint.completed).length
+  const ordinalIndexes = {
+    first: 0, '1st': 0, one: 0,
+    second: 1, '2nd': 1, two: 1,
+    third: 2, '3rd': 2, three: 2,
+    fourth: 3, '4th': 3, four: 3,
+    fifth: 4, '5th': 4, five: 4,
+    sixth: 5, '6th': 5, six: 5,
+    seventh: 6, '7th': 6, seven: 6,
+    eighth: 7, '8th': 7, eight: 7,
+  }
+  const reference = /\b(first|1st|one|second|2nd|two|third|3rd|three|fourth|4th|four|fifth|5th|five|sixth|6th|six|seventh|7th|seven|eighth|8th|eight|last|final)\s+(?:checkpoint|step)\b|\b(?:checkpoint|step)\s+(first|1st|one|second|2nd|two|third|3rd|three|fourth|4th|four|fifth|5th|five|sixth|6th|six|seventh|7th|seven|eighth|8th|eight|last|final)\b/i.exec(message)
+  const ordinal = reference?.[1] ?? reference?.[2]
+  const index = ordinal === 'last' || ordinal === 'final'
+    ? checkpoints.length - 1
+    : ordinal ? ordinalIndexes[ordinal.toLowerCase()] : undefined
+  return {
+    progress: {
+      completed,
+      total: checkpoints.length,
+      percentage: checkpoints.length === 0 ? 0 : Math.round((completed / checkpoints.length) * 100),
+    },
+    nextPendingCheckpoint: checkpoints.find((checkpoint) => !checkpoint.completed) ?? null,
+    referencedCheckpoint: Number.isInteger(index) && index >= 0 ? checkpoints[index] ?? null : null,
+  }
+}
 
 function validStep(step) {
   return isRecord(step)
@@ -96,9 +145,51 @@ function validStep(step) {
 export function validateChatRequest(body) {
   if (!isRecord(body)) return { error: 'Request must be a JSON object.' }
   if (!boundedString(body.message, MAX_MESSAGE_LENGTH)) return { error: 'Message must contain 1–1600 characters.' }
-  if (sensitiveMessagePattern.test(body.message)) return { error: 'Credential-related messages are not sent to the AI provider.', sensitive: true }
-  if (!isRecord(body.context) || !isRecord(body.context.journey)) return { error: 'Journey context is missing or invalid.' }
+  if (!isRecord(body.context)) return { error: 'Conversation context is missing or invalid.' }
   const { context } = body
+  if (context.type === 'task') {
+    if (!validTaskContext(context)) return { error: 'Task context is invalid.' }
+    if (containsTaskSensitiveContent(body.message)) {
+      return { error: 'Credential-related messages are not sent to the AI provider.', sensitive: true }
+    }
+    const taskText = [
+      context.title,
+      context.description,
+      context.originalUserRequest,
+      ...context.checkpoints.flatMap(({ title, description }) => [title, description]),
+    ]
+    if (taskText.some(containsTaskSensitiveContent)) {
+      return { error: 'Sensitive details in task context are not sent to the AI provider.', sensitive: true }
+    }
+    if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CONTEXT_BYTES) return { error: 'Request context is too large.' }
+    return {
+      value: {
+        message: redactLongNumbers(body.message.trim()),
+        context: {
+          ...context,
+          title: redactLongNumbers(context.title),
+          description: redactLongNumbers(context.description),
+          originalUserRequest: redactLongNumbers(context.originalUserRequest),
+          checkpoints: context.checkpoints.map((checkpoint) => ({
+            ...checkpoint,
+            title: redactLongNumbers(checkpoint.title),
+            description: redactLongNumbers(checkpoint.description),
+          })),
+          recentMessages: context.recentMessages
+            .filter((item) => !containsTaskSensitiveContent(item.text))
+            .map((item) => ({ ...item, text: redactLongNumbers(item.text) })),
+          ...taskGuidanceState(context.checkpoints.map((checkpoint) => ({
+            ...checkpoint,
+            title: redactLongNumbers(checkpoint.title),
+            description: redactLongNumbers(checkpoint.description),
+          })), body.message),
+        },
+      },
+    }
+  }
+  if (context.type !== undefined && context.type !== 'journey') return { error: 'Conversation type is invalid.' }
+  if (sensitiveMessagePattern.test(body.message)) return { error: 'Credential-related messages are not sent to the AI provider.', sensitive: true }
+  if (!isRecord(context.journey)) return { error: 'Journey context is missing or invalid.' }
   const { journey } = context
   if (!boundedString(journey.id, 120) || !boundedString(journey.title, 160)
     || !boundedString(journey.description, 500) || !statuses.has(journey.status)
@@ -121,7 +212,35 @@ export function validateChatRequest(body) {
     return { error: 'Interaction preferences are invalid.' }
   }
   if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CONTEXT_BYTES) return { error: 'Request context is too large.' }
-  return { value: { message: body.message.trim(), context } }
+  return { value: { message: body.message.trim(), context: { ...context, type: 'journey' } } }
+}
+
+function validTaskContext(context) {
+  const { checkpoints, recentMessages } = context
+  if (!boundedString(context.taskId, 120)
+    || !boundedString(context.title, 160)
+    || !boundedString(context.description, 500)
+    || !taskCategories.has(context.category)
+    || !boundedString(context.originalUserRequest, MAX_MESSAGE_LENGTH)
+    || !Array.isArray(checkpoints)
+    || checkpoints.length < 1
+    || checkpoints.length > 12
+    || !checkpoints.every((checkpoint) => isRecord(checkpoint)
+      && boundedString(checkpoint.id, 100)
+      && boundedString(checkpoint.title, 160)
+      && boundedString(checkpoint.description, 500)
+      && typeof checkpoint.completed === 'boolean')
+    || new Set(checkpoints.map((checkpoint) => checkpoint.id)).size !== checkpoints.length) {
+    return false
+  }
+  if (!Array.isArray(recentMessages) || recentMessages.length > 12
+    || !recentMessages.every((item) => isRecord(item)
+      && item.taskId === context.taskId
+      && taskRoles.has(item.role)
+      && boundedString(item.text, 1200))) return false
+  return boundedString(context.language, 30)
+    && ['en-IN', 'hi-IN'].includes(context.language)
+    && ['voice', 'typed'].includes(context.interactionMode)
 }
 
 function validSuggestion(suggestion, journey) {
@@ -152,4 +271,11 @@ export function validateAIOutput(value, journey) {
     intent: value.intent,
     actionSuggestion: value.intent === 'action_suggestion' ? suggestion : null,
   }
+}
+
+export function validateAITaskChatOutput(value) {
+  if (!isRecord(value) || value.actionSuggestion !== null || value.intent === 'action_suggestion') return null
+  const validated = validateAIOutput(value, { currentStepId: '', steps: [] })
+  if (!validated || containsTaskSensitiveContent(validated.message) || taskOutputLongNumberPattern.test(validated.message)) return null
+  return validated
 }

@@ -7,7 +7,8 @@ import type {
   TaskConversationContext,
   TaskConversationMessage,
 } from '../types'
-import { containsSensitiveContent } from '../safety/sensitiveContent.ts'
+import { containsSensitiveContent, containsSensitiveTaskContent } from '../safety/sensitiveContent.ts'
+import { getGeneratedTaskProgress, getNextPendingCheckpoint, getReferencedCheckpoint } from '../tasks/generatedTask.ts'
 
 const LONG_NUMBER_PATTERN = /\b\d{8,}\b/g
 
@@ -49,6 +50,7 @@ export function buildAIConversationContext(
   const currentStep = steps.find((step) => step.id === journey.currentStepId) ?? steps[0]
   if (!currentStep) throw new Error('An AI conversation requires a journey with at least one step.')
   return {
+    type: 'journey',
     journey: {
       id: journey.id,
       title: journey.title,
@@ -69,8 +71,11 @@ export function buildAITaskConversationContext(
   messages: TaskConversationMessage[],
   language: string,
   interactionMode: 'voice' | 'typed',
+  latestUserMessage = '',
 ): TaskConversationContext {
+  const progress = getGeneratedTaskProgress(task)
   return {
+    type: 'task',
     taskId: task.id,
     title: task.title,
     description: task.description,
@@ -82,8 +87,11 @@ export function buildAITaskConversationContext(
       description: checkpoint.description,
       completed: checkpoint.completed,
     })),
+    progress,
+    nextPendingCheckpoint: getNextPendingCheckpoint(task),
+    referencedCheckpoint: getReferencedCheckpoint(task.checkpoints, latestUserMessage),
     recentMessages: messages
-      .filter((message) => message.taskId === task.id && !containsSensitiveMessage(message.text))
+      .filter((message) => message.taskId === task.id && !containsSensitiveTaskContent(message.text))
       .slice(-12)
       .map(sanitizeTaskMessage),
     language,

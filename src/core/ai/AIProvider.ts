@@ -1,4 +1,4 @@
-import type { ConversationMessage, Journey, JourneyStep, TaskDraft } from '../types'
+import type { ConversationMessage, Journey, JourneyStep, TaskConversationContext, TaskDraft } from '../types'
 
 export type AIIntent = 'question' | 'explanation' | 'clarification' | 'action_suggestion' | 'general'
 export type SuggestedActionType = 'complete_step' | 'reopen_step' | 'navigate_next' | 'navigate_previous' | 'navigate_to_step'
@@ -34,15 +34,18 @@ export type AIJourneyContext = {
 }
 
 export type AIConversationContext = {
+  type: 'journey'
   journey: AIJourneyContext
   recentMessages: ConversationMessage[]
   language: string
   interactionMode: 'voice' | 'typed'
 }
 
+export type AIChatContext = AIConversationContext | TaskConversationContext
+
 /** Optional remote conversational provider; deterministic guidance remains the no-key path. */
 export interface AIProvider {
-  interpret(message: string, context: AIConversationContext): Promise<AIResponse>
+  interpret(message: string, context: AIChatContext): Promise<AIResponse>
   discoverIntent(message: string, language: string): Promise<AIJourneyIntentResponse>
   generateTask(message: string, language: string): Promise<TaskDraft>
 }

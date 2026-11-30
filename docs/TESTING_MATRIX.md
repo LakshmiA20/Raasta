@@ -1,6 +1,6 @@
-# Raasta end-to-end reliability matrix
+# Raasta reliability and verification matrix
 
-This matrix records the Phase 8 audit scope and evidence. “Automated” means a Node test or TypeScript/build check ran; it does not imply browser coverage. Browser voice and live provider tests are not inferred from unit tests.
+This matrix records Phase 8 audit findings and Phase 4 finalization evidence. Node tests, Playwright browser tests, live-provider checks, and manual hardware/accessibility checks are listed separately; evidence in one category does not imply another.
 
 ## Application entry and recovery
 
@@ -16,17 +16,29 @@ Root cause found in `App.processTranscript`: initial recognition was entirely lo
 | AI schema, supported ID, confidence threshold, clarification | Frontend and API unit tests | Malformed IDs rejected; low confidence or requested clarification cannot start. |
 | Missing key/provider error/malformed response | Unit tests | Deterministic clarification remains available; source is marked fallback. |
 | Sensitive content | API contract tests and App source path | API rejects before provider call; App skips remote discovery for locally detected sensitive phrases. |
-| Voice and typed input | App source inspection | Both still call `processTranscript`; actual microphone/browser test not run. |
+| Voice and typed input | Playwright simulated transcript; App source inspection | Typed and simulated speech use the task flow; real microphone/browser speech was not tested. |
 | Journey switch during discovery | App source inspection | Discovery session is invalidated on new-journey and open-history actions; no mounted UI race test. |
-| Live AI behavior | Not run | No API key configured; only mocked structured output is verified. |
+| Live AI behavior | Controlled Groq smoke test | A non-sensitive task plan and task-aware response succeeded; this does not establish sustained availability or model accuracy. |
 
 | Scenario | Verification | Evidence / status |
 | --- | --- | --- |
-| Fresh app shell without a key | API no-key unit test; local app browser smoke | API returns `AI_NOT_CONFIGURED`; local UI remained usable and displayed a demo fallback. Fresh browser/API proxy interaction was not isolated. |
+| Fresh app shell without a key | API no-key unit test; local app browser smoke | API returns `AI_NOT_CONFIGURED`; the deterministic bank guide and response remained usable. |
 | Existing saved journey and reload | Persistence adapter tests | Partial malformed-record restoration is tested; full browser refresh/history return was not repeated in this audit. |
 | Completed journey / empty state / loading / recoverable error | Source inspection | UI branches exist; no automated component tests. |
 | Startup without `.env` | API process startup | Started and logged deterministic fallback mode. |
 | API/browser origin error | API test helper | Provider/network failure mapping is tested; deployed CORS behavior was not browser-tested. |
+
+## Phase 4 dynamic task experience
+
+| Scenario | Verification | Evidence / status |
+| --- | --- | --- |
+| Demo login and main voice-first screen | Playwright Chromium | Login navigates to the existing task-entry screen. |
+| Generated task and clarification/error handling | Playwright stubs and unit tests | Valid plans open the dynamic workspace; invalid plans remain on the landing screen; clarification handling is covered by unit tests. |
+| Checkpoint completion/reopen, progress, next step | Playwright Chromium and unit tests | Workspace progress and next-pending checkpoint update correctly. |
+| Task-aware context and conversation isolation | Playwright Chromium and unit tests | Current checkpoint state and task identity are sent; separate task histories do not cross. |
+| Delayed task-chat response after checkpoint change | Playwright delayed mock | Responses are suppressed after both completion and reopening while the request is pending. |
+| Existing bank journey fallback and chatbot | Playwright stubs and local browser smoke | Bank workspace, legacy journey context, checklist progress, and deterministic response fallback remain available. |
+| Real Groq output | Live smoke test | One non-sensitive generated task and one contextual response succeeded; broader provider quality is unverified. |
 
 ## Conversation, AI, and privacy boundaries
 
@@ -38,7 +50,7 @@ Root cause found in `App.processTranscript`: initial recognition was entirely lo
 | Invalid/invented action step | Backend and frontend unit tests | Suggestion is dropped while a valid message is retained. |
 | Completion, reopen, navigation proposals | Frontend unit tests | Valid proposals map to existing domain actions; invalid state/target is rejected. |
 | Journey changes during pending response | Snapshot unit test and App source guard | Stale response is discarded after session switch; stale proposals are suppressed after a same-journey mutation. |
-| Typed follow-up / no-key fallback | Browser smoke at existing local app | Typed question produced a visible, illustrative response and fallback status. The proxy returned a generic unavailable path in this browser session, so the exact `AI_NOT_CONFIGURED` frontend label was not observed. |
+| Typed follow-up / no-key fallback | Local browser with forced provider-unavailable response | Typed question produced a visible deterministic answer and an illustrative fallback status; intentional HTTP 503s produced browser resource warnings, not application exceptions. |
 | Context after switching journeys / restored conversation isolation | Source inspection | Each journey owns its conversation; pending sessions are invalidated on journey switch. No mounted-app integration test. |
 | Aadhaar/PAN/passport phrase handling | Frontend/backend/persistence unit tests | Named identity-number content is filtered locally and rejected by the API boundary. |
 | Long numeric strings | Context and persistence unit tests | Redacted before provider context and before local persistence. |
@@ -80,16 +92,16 @@ Root cause found in `App.processTranscript`: initial recognition was entirely lo
 | Contrast, zoom, touch targets, screen-reader experience | Manual accessibility review | No automated axe/contrast tooling or assistive-technology session was available. |
 | Reduced motion | CSS inspection | `prefers-reduced-motion` override exists; no OS-level motion setting test. |
 
-## Commands run for the Phase 8 gate
+## Commands run for the Phase 4 finalization gate
 
 Run after the latest edits:
 
 ```bash
+npm test
 npm run check
 npm run build
-npm test
-docker compose config -q
+npm run test:e2e
 git diff --check
 ```
 
-Also start the API without `.env` and attempt `docker compose up --build -d`. The Docker runtime result is recorded in `KNOWN_ISSUES.md`. Browser smoke results and gaps are explicitly distinguished above.
+All five required commands passed. The Playwright suite contains 8 tests and stubs task/chat APIs; live AI results, real microphone tests, Docker runtime, and accessibility gaps are recorded separately in `KNOWN_ISSUES.md`.

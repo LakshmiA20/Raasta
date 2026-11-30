@@ -43,8 +43,37 @@ test('task draft rejects malformed categories, checkpoint counts, and vague read
   assert.equal(validateTaskDraft({ ...generatedTask, checkpoints: [{ title: '', description: 'Missing title.' }, ...generatedTask.checkpoints.slice(1)] }, request), null)
 })
 
+test('task draft rejects sensitive generated titles and descriptions but permits general identity-task guidance', () => {
+  const unsafePlans = [
+    { ...generatedTask, task_title: 'My password is unsafe-secret' },
+    { ...generatedTask, task_description: 'The account number is 123456789012.' },
+    {
+      ...generatedTask,
+      checkpoints: [{ title: 'My Aadhaar number is 123456789012', description: 'Check the official source.' }, ...generatedTask.checkpoints.slice(1)],
+    },
+    {
+      ...generatedTask,
+      checkpoints: [{ ...generatedTask.checkpoints[0], description: 'Your OTP: 123456' }, ...generatedTask.checkpoints.slice(1)],
+    },
+    {
+      ...generatedTask,
+      checkpoints: [{ ...generatedTask.checkpoints[0], title: 'Reference 123456789012' }, ...generatedTask.checkpoints.slice(1)],
+    },
+  ]
+
+  for (const plan of unsafePlans) assert.equal(validateTaskDraft(plan, request), null)
+
+  assert.ok(validateTaskDraft({
+    ...generatedTask,
+    task_title: 'Update an Aadhaar address',
+    checkpoints: [{ title: 'Review Aadhaar address guidance', description: 'Confirm the latest process through the official source.' }, ...generatedTask.checkpoints.slice(1)],
+  }, request))
+})
+
 test('task request safety permits identity procedures but rejects credentials and identifying numbers', () => {
   assert.equal(isSensitiveTaskRequest('I want to update my Aadhaar address.'), false)
   assert.equal(isSensitiveTaskRequest('I want to update my Aadhaar number 123456789012.'), true)
   assert.equal(isSensitiveTaskRequest('My password is secret.'), true)
+  assert.equal(isSensitiveTaskRequest('Help me apply for a PAN card.'), false)
+  assert.equal(isSensitiveTaskRequest('My PAN is ABCDE1234F.'), true)
 })

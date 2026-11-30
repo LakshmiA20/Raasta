@@ -1,6 +1,8 @@
 import type { AIResponse, AISuggestedAction } from './AIProvider'
 import type { Journey } from '../types'
+import type { AIChatContext } from './AIProvider'
 import type { JourneyAction } from '../journey/actionRecognizer'
+import { containsSensitiveTaskOutput } from '../safety/sensitiveContent.ts'
 
 const intents = new Set(['question', 'explanation', 'clarification', 'action_suggestion', 'general'])
 const actionTypes = new Set(['complete_step', 'reopen_step', 'navigate_next', 'navigate_previous', 'navigate_to_step'])
@@ -17,11 +19,17 @@ function parseSuggestion(value: unknown): AISuggestedAction | null | undefined {
 }
 
 /** Validates both the response shape and all action references against the current journey. */
-export function validateAIResponse(value: unknown, journey: Pick<Journey, 'currentStepId' | 'steps' | 'status'>): AIResponse | null {
+export function validateAIResponse(value: unknown, context: AIChatContext | Pick<Journey, 'currentStepId' | 'steps' | 'status'>): AIResponse | null {
   if (!isRecord(value) || typeof value.message !== 'string' || !value.message.trim() || value.message.length > 1400) return null
+  if ('type' in context && context.type === 'task' && containsSensitiveTaskOutput(value.message)) return null
   if (typeof value.intent !== 'string' || !intents.has(value.intent)) return null
   const parsed = parseSuggestion(value.actionSuggestion)
-  const actionSuggestion = value.intent === 'action_suggestion' && parsed
+  const taskContext = 'type' in context && context.type === 'task'
+  if (taskContext && (value.actionSuggestion !== null || value.intent === 'action_suggestion')) return null
+  const journey = 'type' in context
+    ? context.type === 'journey' ? context.journey : null
+    : context
+  const actionSuggestion = journey && value.intent === 'action_suggestion' && parsed
     && actionForSuggestion(parsed, journey) ? parsed : null
   return { message: value.message.trim(), intent: value.intent as AIResponse['intent'], actionSuggestion }
 }

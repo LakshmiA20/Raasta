@@ -1,0 +1,287 @@
+diff --git a/src/app/App.tsx b/src/app/App.tsx
+index 06f7ea2..46f8829 100644
+--- a/src/app/App.tsx
++++ b/src/app/App.tsx
+@@ -4,7 +4,7 @@ import { recognizeIntent } from '../core/intent/intentRecognizer'
+ import type { VoiceCapabilities } from '../core/voice/VoiceAdapter'
+ import { BrowserVoiceAdapter } from '../core/voice/BrowserVoiceAdapter'
+ import { transitionVoiceState } from '../core/voice/voiceStateMachine'
+-import type { GeneratedTask, Journey, VoiceState } from '../core/types'
++import type { GeneratedTask, Journey, TaskConversationHistory, VoiceState } from '../core/types'
+ import { InMemoryJourneyStore } from '../core/journey/InMemoryJourneyStore'
+ import { isSensitiveTaskRequest } from '../core/ai/taskGeneration'
+ import { createGeneratedTask, toggleGeneratedCheckpoint } from '../core/tasks/generatedTask'
+@@ -15,7 +15,8 @@ import { LocalStoragePersistenceAdapter } from '../core/persistence/LocalStorage
+ import { HttpAIProvider, AIProviderError } from '../core/ai/HttpAIProvider'
+ import type { AIProvider, AISuggestedAction } from '../core/ai/AIProvider'
+ import { actionForSuggestion, isJourneySnapshotCurrent, validateAIResponse } from '../core/ai/responseValidation'
+-import { buildAIConversationContext, containsSensitiveMessage, redactIdentifiers } from '../core/ai/contextBuilder'
++import { buildAIConversationContext, buildAITaskConversationContext, containsSensitiveMessage, redactIdentifiers } from '../core/ai/contextBuilder'
++import { TaskConversationStore } from '../core/tasks/taskConversationStore'
+ import { LoginPage } from './LoginPage'
+ import { TaskWorkspace } from './TaskWorkspace'
+ 
+@@ -91,6 +92,8 @@ function RaastaApp() {
+   const journeyStoreRef = useRef<InMemoryJourneyStore | null>(null)
+   if (!journeyStoreRef.current) journeyStoreRef.current = new InMemoryJourneyStore(persistenceRef.current)
+   const journeyStore = journeyStoreRef.current
++  const taskConversationStoreRef = useRef<TaskConversationStore | null>(null)
++  if (!taskConversationStoreRef.current) taskConversationStoreRef.current = new TaskConversationStore()
+   const [journey, setJourney] = useState<Journey | null>(null)
+   const [screen, setScreen] = useState<'dashboard' | 'history'>('dashboard')
+   const [historyItems, setHistoryItems] = useState<Journey[]>(() => journeyStore.listJourneys())
+@@ -109,11 +112,18 @@ function RaastaApp() {
+   const [aiRequestPending, setAIRequestPending] = useState(false)
+   const [taskGenerationPending, setTaskGenerationPending] = useState(false)
+   const [generatedTask, setGeneratedTask] = useState<GeneratedTask | null>(null)
++  const generatedTaskRef = useRef<GeneratedTask | null>(generatedTask)
++  generatedTaskRef.current = generatedTask
++  const [taskConversation, setTaskConversation] = useState<TaskConversationHistory>([])
++  const [taskConversationPending, setTaskConversationPending] = useState(false)
++  const [taskConversationNotice, setTaskConversationNotice] = useState('')
+   const lastCommandRef = useRef('')
+   const conversationRequestRef = useRef(false)
+   const discoveryRequestRef = useRef(false)
+   const discoverySessionRef = useRef(0)
+   const conversationSessionRef = useRef(0)
++  const taskConversationSessionRef = useRef(0)
++  const taskConversationRequestRef = useRef(false)
+   const adapterRef = useRef<BrowserVoiceAdapter | null>(null)
+   const aiProviderRef = useRef<AIProvider | null>(null)
+   if (!aiProviderRef.current) aiProviderRef.current = new HttpAIProvider()
+@@ -225,6 +235,12 @@ function RaastaApp() {
+       await handleConversationMessage(trimmedText, source)
+       return
+     }
++    if (generatedTask) {
++      setTranscript(trimmedText)
++      moveTo('processing')
++      await handleTaskConversationMessage(trimmedText, source)
++      return
++    }
+     if (discoveryRequestRef.current) return
+     if (isSensitiveTaskRequest(trimmedText)) {
+       setTranscript('')
+@@ -255,7 +271,10 @@ function RaastaApp() {
+         return
+       }
+ 
+-      setGeneratedTask(createGeneratedTask(generated))
++      const task = createGeneratedTask(generated)
++      setGeneratedTask(task)
++      setTaskConversation(taskConversationStoreRef.current!.getMessages(task.id))
++      setTaskConversationNotice('')
+       setDiscoverySource('Groq AI task plan · illustrative guidance')
+       setResponse('')
+       setError('')
+@@ -309,6 +328,59 @@ function RaastaApp() {
+   // latest render so follow-ups see the active journey and current conversation context.
+   processTranscriptRef.current = processTranscript
+ 
++  async function handleTaskConversationMessage(text: string, source: 'voice' | 'typed') {
++    const task = generatedTaskRef.current
++    const store = taskConversationStoreRef.current
++    if (!task || !store || taskConversationRequestRef.current) return
++
++    if (isSensitiveTaskRequest(text)) {
++      const notice = 'Please do not share passwords, account credentials, or identity numbers. That message was not sent or added to this task conversation.'
++      store.appendAssistantMessage(task.id, notice)
++      setTaskConversation(store.getMessages(task.id))
++      setTaskConversationNotice('Sensitive details stay out of task conversations.')
++      if (source === 'voice') void speakResponse(notice, 'idle')
++      return
++    }
++
++    taskConversationRequestRef.current = true
++    const requestSession = taskConversationSessionRef.current
++    const previousMessages = store.getMessages(task.id)
++    store.appendUserMessage(task.id, redactIdentifiers(text).slice(0, 1200))
++    setTaskConversation(store.getMessages(task.id))
++    setTaskConversationPending(true)
++    setTaskConversationNotice('')
++
++    try {
++      const context = buildAITaskConversationContext(task, previousMessages, selectedLanguage, source)
++      const result = await aiProviderRef.current!.interpret(redactIdentifiers(text), context)
++      if (requestSession !== taskConversationSessionRef.current || generatedTaskRef.current?.id !== task.id) return
++      const answer = validateAIResponse(result, context)
++      if (!answer) throw new AIProviderError('AI_INVALID_RESPONSE', 'The task response could not be safely used.')
++      store.appendAssistantMessage(task.id, redactIdentifiers(answer.message).slice(0, 1200))
++      setTaskConversation(store.getMessages(task.id))
++      setTaskConversationNotice('AI-assisted task guidance · checkpoint changes still require you to update them here.')
++      setTranscript(text)
++      if (source === 'voice') void speakResponse(answer.message, 'idle')
++    } catch (requestError) {
++      if (requestSession !== taskConversationSessionRef.current || generatedTaskRef.current?.id !== task.id) return
++      const code = requestError instanceof AIProviderError ? requestError.code : 'AI_UNAVAILABLE'
++      const notice = code === 'AI_NOT_CONFIGURED'
++        ? 'Task-aware AI is not configured.'
++        : code === 'AI_TIMEOUT'
++          ? 'Task-aware AI took too long to respond.'
++          : 'Task-aware AI is unavailable.'
++      store.appendAssistantMessage(task.id, `${notice} Your task and checkpoints are unchanged. Please try again later.`)
++      setTaskConversation(store.getMessages(task.id))
++      setTaskConversationNotice(`${notice} No AI response was generated.`)
++      if (source === 'voice') void speakResponse(notice, 'idle')
++    } finally {
++      if (requestSession === taskConversationSessionRef.current) {
++        taskConversationRequestRef.current = false
++        setTaskConversationPending(false)
++      }
++    }
++  }
++
+   function appendConversation(messages: ConversationMessage[]) {
+     setConversation(journeyStore.appendConversation(messages))
+     setHistoryItems(journeyStore.listJourneys())
+@@ -449,7 +521,7 @@ function RaastaApp() {
+   }
+ 
+   async function handleStartVoice() {
+-    if (conversationRequestRef.current || discoveryRequestRef.current) return
++    if (conversationRequestRef.current || discoveryRequestRef.current || taskConversationRequestRef.current) return
+     setError('')
+     setInputMode('voice')
+     if (!capabilities.recognition) {
+@@ -509,6 +581,9 @@ function RaastaApp() {
+     discoverySessionRef.current += 1
+     discoveryRequestRef.current = false
+     conversationSessionRef.current += 1
++    taskConversationSessionRef.current += 1
++    taskConversationRequestRef.current = false
++    setTaskConversationPending(false)
+     adapterRef.current?.cancel()
+     adapterRef.current?.stopSpeaking()
+     setPendingAISuggestion(null)
+@@ -527,6 +602,9 @@ function RaastaApp() {
+     discoverySessionRef.current += 1
+     discoveryRequestRef.current = false
+     conversationSessionRef.current += 1
++    taskConversationSessionRef.current += 1
++    taskConversationRequestRef.current = false
++    setTaskConversationPending(false)
+     adapterRef.current?.cancel()
+     adapterRef.current?.stopSpeaking()
+     setPendingAISuggestion(null)
+@@ -624,9 +702,17 @@ function RaastaApp() {
+         })}</ul>}
+       </section> : !journey && generatedTask ? <TaskWorkspace
+         task={generatedTask}
++        conversation={taskConversation}
++        conversationPending={taskConversationPending}
++        conversationNotice={taskConversationNotice}
++        voiceState={voiceState}
++        voiceAvailable={capabilities.recognition}
+         onToggleCheckpoint={(checkpointId) => setGeneratedTask((currentTask) => currentTask
+           ? toggleGeneratedCheckpoint(currentTask, checkpointId)
+           : currentTask)}
++        onSendMessage={(text) => { void handleTaskConversationMessage(text, 'typed') }}
++        onAskByVoice={() => { void handleStartVoice() }}
++        onStopVoice={() => adapterRef.current?.stop()}
+         onStartNewTask={startNewJourney}
+       /> : !journey ? <section className="hero" aria-labelledby="page-title">
+         <p className="eyebrow">A calmer way forward</p>
+diff --git a/src/app/TaskWorkspace.tsx b/src/app/TaskWorkspace.tsx
+index 0117281..297b659 100644
+--- a/src/app/TaskWorkspace.tsx
++++ b/src/app/TaskWorkspace.tsx
+@@ -1,15 +1,45 @@
+-import type { GeneratedTask } from '../core/types'
++import { useState, type FormEvent } from 'react'
++import type { GeneratedTask, TaskConversationHistory, VoiceState } from '../core/types'
+ import { getGeneratedTaskProgress } from '../core/tasks/generatedTask'
+ 
+ type TaskWorkspaceProps = {
+   task: GeneratedTask
++  conversation: TaskConversationHistory
++  conversationPending: boolean
++  conversationNotice: string
++  voiceState: VoiceState
++  voiceAvailable: boolean
+   onToggleCheckpoint: (checkpointId: string) => void
++  onSendMessage: (text: string) => void
++  onAskByVoice: () => void
++  onStopVoice: () => void
+   onStartNewTask: () => void
+ }
+ 
+-export function TaskWorkspace({ task, onToggleCheckpoint, onStartNewTask }: TaskWorkspaceProps) {
++export function TaskWorkspace({
++  task,
++  conversation,
++  conversationPending,
++  conversationNotice,
++  voiceState,
++  voiceAvailable,
++  onToggleCheckpoint,
++  onSendMessage,
++  onAskByVoice,
++  onStopVoice,
++  onStartNewTask,
++}: TaskWorkspaceProps) {
+   const progress = getGeneratedTaskProgress(task)
+   const category = task.category.replaceAll('_', ' ')
++  const [message, setMessage] = useState('')
++
++  function submitMessage(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    const text = message.trim()
++    if (!text || conversationPending) return
++    setMessage('')
++    onSendMessage(text)
++  }
+ 
+   return (
+     <section className="task-workspace" aria-labelledby="task-workspace-title">
+@@ -66,6 +96,51 @@ export function TaskWorkspace({ task, onToggleCheckpoint, onStartNewTask }: Task
+       <p className="task-guidance-note" role="note">
+         These AI-generated checkpoints are a starting point, not verified official instructions. Confirm current requirements with the relevant institution or government source.
+       </p>
++
++      <section className="conversation-panel task-conversation" aria-labelledby="task-conversation-title">
++        <div className="conversation-toggle">
++          <span><strong id="task-conversation-title">Ask about this task</strong><small>Raasta uses your request, checkpoints, and this task’s conversation.</small></span>
++        </div>
++        <div className="conversation-content">
++          <div className="message-list" aria-live="polite" aria-label="Task conversation">
++            {conversation.length === 0
++              ? <p className="conversation-empty">Ask what a checkpoint means, what to do next, or what to prepare.</p>
++              : conversation.map((item, index) => <article
++                key={`${index}-${item.role}`}
++                className={`message message-${item.role === 'user' ? 'user' : 'assistant'}`}
++              >
++                <strong>{item.role === 'user' ? 'You' : 'Raasta'}</strong>
++                <p>{item.text}</p>
++              </article>)}
++          </div>
++          <form className="conversation-form" onSubmit={submitMessage}>
++            <label className="sr-only" htmlFor="task-conversation-input">Ask Raasta about this task</label>
++            <input
++              id="task-conversation-input"
++              value={message}
++              onChange={(event) => setMessage(event.target.value)}
++              placeholder="Ask a follow-up question"
++              maxLength={1600}
++              disabled={conversationPending}
++            />
++            <button type="submit" disabled={conversationPending || !message.trim()}>Send</button>
++            <button
++              type="button"
++              className="conversation-mic"
++              aria-label={voiceState === 'listening' ? 'Stop listening' : 'Ask about this task by voice'}
++              onClick={voiceState === 'listening' ? onStopVoice : onAskByVoice}
++              disabled={conversationPending || (voiceState !== 'listening' && (voiceState === 'processing' || voiceState === 'responding' || !voiceAvailable))}
++            >
++              {voiceState === 'listening' ? 'Stop' : 'Mic'}
++            </button>
++          </form>
++          <p className="conversation-mode" role="status" aria-live="polite">
++            {voiceState === 'listening' ? 'Listening for your task question…'
++              : voiceState === 'processing' && !conversationPending ? 'Understanding your question…'
++                : conversationPending ? 'Raasta is thinking…' : conversationNotice}
++          </p>
++        </div>
++      </section>
+     </section>
+   )
+ }

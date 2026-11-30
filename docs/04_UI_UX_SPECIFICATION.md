@@ -53,7 +53,7 @@ Required content:
 - Persistent microphone near the bottom labelled “Ask Raasta anything”.
 - Optional suggested prompts as examples only; free-form speech must remain available.
 
-Generated tasks use a separate, transient workspace with an independent completion action for each checkpoint, visible overall progress, and a clear way to return to the dashboard and describe another task. This workspace does not use or alter the curated bank journey or its history.
+Generated tasks use a separate, transient workspace with an independent completion/undo action for each checkpoint, visible overall progress, and a clear indication of the next pending checkpoint. Completion is controlled by the application; AI responses cannot update checkpoint state. This workspace does not use or alter the curated bank journey or its history.
 
 The workspace should not expose every procedural detail at once. Secondary explanations and evidence notes are progressively disclosed.
 

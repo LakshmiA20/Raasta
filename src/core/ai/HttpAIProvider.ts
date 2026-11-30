@@ -1,4 +1,4 @@
-import type { AIConversationContext, AIJourneyIntentResponse, AIProvider, AIResponse } from './AIProvider'
+import type { AIChatContext, AIJourneyIntentResponse, AIProvider, AIResponse } from './AIProvider'
 import { validateAIResponse } from './responseValidation'
 import { validateTaskDraft } from './taskGeneration'
 
@@ -60,7 +60,7 @@ export class HttpAIProvider implements AIProvider {
     } finally { window.clearTimeout(timer) }
   }
 
-  async interpret(message: string, context: AIConversationContext): Promise<AIResponse> {
+  async interpret(message: string, context: AIChatContext): Promise<AIResponse> {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 16_000)
     try {
@@ -75,7 +75,7 @@ export class HttpAIProvider implements AIProvider {
         const message = typeof body?.error === 'string' ? body.error.slice(0, 180) : 'AI service is unavailable.'
         throw new AIProviderError(body?.code ?? 'AI_UNAVAILABLE', message)
       }
-      const parsed = validateAIResponse(body.response, context.journey)
+      const parsed = validateAIResponse(body.response, context)
       if (!parsed) throw new AIProviderError('AI_INVALID_RESPONSE', 'AI returned a response Raasta could not use.')
       return parsed
     } catch (error) {

@@ -14,8 +14,8 @@ The prior initial-entry path used a strict local keyword conjunction and had no 
 
 - **Docker runtime not verified:** `docker compose config -q` passes, but `docker compose up --build -d` could not connect to the Docker Desktop Linux engine because it was not running. The frontend/API container launch path remains unverified in this environment.
 - **Real browser voice not tested:** speech recognition, microphone permission flows, response synthesis, interruption, and device/browser behavior need a supported-browser smoke test. The audit did not request microphone access.
-- **Live AI provider not tested:** no API key was configured. SDK request shape and provider failures are covered by mocks; real credentials, model availability, quota, latency, and live structured output remain unverified.
-- **Browser-to-API proxy not isolated:** the existing local app page was reachable and its typed fallback was observed. A fresh Vite port could not be reached through the in-app browser, so the dev proxy path was not confirmed end to end in a fresh browser session.
+- **Groq reliability is not established:** a non-sensitive task plan and task-aware response were smoke-tested successfully against the configured provider. This does not establish model accuracy, quota, latency, or sustained availability.
+- **Default development proxy not verified in this environment:** port 3000 was occupied by a pre-existing API instance whose task-generation route returned 404. The current source was verified on isolated ports using an explicit API base URL; no existing process was changed.
 - **No participant sessions yet:** complete 3–5 informal tests using `USER_TESTING_PLAN.md` before claiming usability validation.
 
 ## P2 — known prototype limitations
@@ -25,7 +25,7 @@ The prior initial-entry path used a strict local keyword conjunction and had no 
 - **Sensitive-content detection is phrase-based:** known credential and identity-number terms are filtered and long numeric strings redacted, but no text classifier can identify every sensitive value. Users should not enter personal or banking data.
 - **Voice API variability:** browser speech recognition availability, language support, permission prompts, and network dependence vary by browser/device. Typed interaction and displayed responses are the fallback.
 - **AI knowledge and consistency:** AI guidance depends on the supplied illustrative journey and provider output. It is not a source of official bank policy; confirm institution-specific requirements with the bank.
-- **Limited automated UI coverage:** current tests exercise domain, provider-contract, and persistence boundaries. They do not mount React components or automate full browser journeys, responsive viewports, keyboard focus, or screen-reader behavior.
+- **Browser and accessibility coverage is partial:** the Playwright suite now exercises login, generated-task workspace/chat flows, checkpoint progress, task isolation, generation failures, and the bank chatbot/fallback using stubbed API responses. It does not verify live Groq behavior, real microphone hardware or speech APIs, comprehensive responsive layouts, keyboard-only flows, or screen-reader behavior.
 - **History deletion is not implemented:** users can open and continue saved journeys, but cannot delete one inside the app. This was outside the approved persistence/history feature set and remains a retention UX gap.
 - **Git history unavailable for secret audit:** project files are untracked in the current workspace, so this audit could scan the current build/configuration but could not inspect prior commits. No key-shaped value was found in the production bundle.
 

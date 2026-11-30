@@ -52,12 +52,16 @@ export type TaskConversationState = {
 }
 
 export type TaskConversationContext = {
+  type: 'task'
   taskId: GeneratedTask['id']
   title: GeneratedTask['title']
   description: GeneratedTask['description']
   category: GeneratedTask['category']
   originalUserRequest: GeneratedTask['originalRequest']
   checkpoints: GeneratedTask['checkpoints']
+  progress: { completed: number; total: number; percentage: number }
+  nextPendingCheckpoint: GeneratedTask['checkpoints'][number] | null
+  referencedCheckpoint: GeneratedTask['checkpoints'][number] | null
   recentMessages: TaskConversationHistory
   language: string
   interactionMode: 'voice' | 'typed'

@@ -1,5 +1,5 @@
 import express from 'express'
-import { MAX_CONTEXT_BYTES, validateAIIntentOutput, validateAIOutput, validateAITaskOutput, validateChatRequest, validateIntentRequest, validateTaskGenerationRequest } from './chatContract.mjs'
+import { MAX_CONTEXT_BYTES, validateAIIntentOutput, validateAIOutput, validateAITaskChatOutput, validateAITaskOutput, validateChatRequest, validateIntentRequest, validateTaskGenerationRequest } from './chatContract.mjs'
 
 const DEFAULT_ORIGINS = ['http://localhost:4173', 'http://localhost:5173', 'http://127.0.0.1:4173', 'http://127.0.0.1:5173']
 
@@ -61,31 +61,18 @@ export async function handleChatPayload(body, { provider = null, apiKey = proces
 
   try {
     const response = await provider.interpret(parsed.value.message, parsed.value.context)
-    const validated = validateAIOutput(response, parsed.value.context.journey)
+    const validated = parsed.value.context.type === 'task'
+      ? validateAITaskChatOutput(response)
+      : validateAIOutput(response, parsed.value.context.journey)
     if (!validated) return { status: 502, body: { code: 'AI_INVALID_RESPONSE', error: 'Raasta AI returned a response that could not be safely used.' } }
     return { status: 200, body: { mode: 'ai', response: validated } }
-    } catch (error) {
+  } catch (error) {
     console.error('[Raasta AI] Chat provider failure:', {
-  name: error?.name,
-  code: error?.code,
-  status: error?.status,
-  message: error?.message,
-  errorBodyKeys:
-    error?.error && typeof error.error === 'object'
-      ? Object.keys(error.error)
-      : [],
-  providerCode: error?.error?.code,
-  providerType: error?.error?.type,
-  failedGenerationPresent:
-    typeof error?.error?.failed_generation === 'string',
-  failedGenerationLength:
-    typeof error?.error?.failed_generation === 'string'
-      ? error.error.failed_generation.length
-      : undefined,
-  requestId: error?.request_id,
-  failedGeneration:
-    error?.error?.failed_generation
-})
+      name: error?.name,
+      code: error?.code,
+      status: error?.status,
+      requestId: error?.request_id,
+    })
     const failure = safeProviderError(error)
 
     return {
