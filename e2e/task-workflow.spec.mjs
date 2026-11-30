@@ -529,3 +529,31 @@ test('discards delayed task-chat replies after a checkpoint is completed or reop
   await expect(page.getByText('Stale reply 2', { exact: true })).toHaveCount(0)
   expect(chatRequests).toHaveLength(2)
 })
+
+test('Finish Task returns home and Logout returns to login with History and relogin intact', async ({ page }) => {
+  await page.route('**/api/tasks/generate', async (route) => {
+    await route.fulfill({ status: 200, json: { mode: 'ai', task: taskDrafts[0] } })
+  })
+
+  await signIn(page)
+  await enterTaskRequest(page, firstTaskRequest)
+  await expect(page.getByRole('heading', { name: 'Opening a savings account' })).toBeVisible()
+  await page.getByRole('button', { name: 'Finish Task' }).click()
+
+  await expect(page.getByRole('heading', { name: 'What do you want to get done today?' })).toBeVisible()
+  await expect(page.getByText('Tell me in your own words. We’ll figure it out together.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start speaking to Raasta' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Type your request instead' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'History' }).click()
+  await expect(page.getByRole('heading', { name: 'Journey history' })).toBeVisible()
+  await page.getByRole('button', { name: 'New journey' }).click()
+  await expect(page.getByRole('heading', { name: 'What do you want to get done today?' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Logout' }).click()
+  await expect(page.getByRole('heading', { name: 'Welcome to Raasta' })).toBeVisible()
+  await page.getByLabel('Email or username').fill('demo@raasta.com')
+  await page.getByLabel('Password').fill('raasta123')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page.getByRole('heading', { name: 'What do you want to get done today?' })).toBeVisible()
+})

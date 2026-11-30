@@ -13,6 +13,7 @@ type TaskWorkspaceProps = {
   onSendMessage: (text: string) => void
   onAskByVoice: () => void
   onStopVoice: () => void
+  onFinishTask: () => void
   onStartNewTask: () => void
 }
 
@@ -27,6 +28,7 @@ export function TaskWorkspace({
   onSendMessage,
   onAskByVoice,
   onStopVoice,
+  onFinishTask,
   onStartNewTask,
 }: TaskWorkspaceProps) {
   const progress = getGeneratedTaskProgress(task)
@@ -50,7 +52,10 @@ export function TaskWorkspace({
           <h1 id="task-workspace-title">{task.title}</h1>
           <p className="workspace-intro">{task.description}</p>
         </div>
-        <button className="secondary-button" type="button" onClick={onStartNewTask}>Describe another task</button>
+        <div className="task-workspace-actions">
+          <button className="secondary-button" type="button" onClick={onStartNewTask}>Describe another task</button>
+          <button className="finish-task-button" type="button" onClick={onFinishTask}>Finish Task</button>
+        </div>
       </div>
 
       <p className="task-original"><span>Your request</span> “{task.originalRequest}”</p>

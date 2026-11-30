@@ -84,10 +84,19 @@ export function App() {
     setIsLoggedIn(true)
   }
 
-  return isLoggedIn ? <RaastaApp /> : <LoginPage onLogin={handleLogin} />
+  function handleLogout() {
+    try {
+      window.sessionStorage.removeItem(demoSessionKey)
+    } catch {
+      // Keep navigation to the login page available for this page session.
+    }
+    setIsLoggedIn(false)
+  }
+
+  return isLoggedIn ? <RaastaApp onLogout={handleLogout} /> : <LoginPage onLogin={handleLogin} />
 }
 
-function RaastaApp() {
+function RaastaApp({ onLogout }: { onLogout: () => void }) {
   const persistenceRef = useRef<LocalStoragePersistenceAdapter | null>(null)
   if (!persistenceRef.current) persistenceRef.current = new LocalStoragePersistenceAdapter()
   const journeyStoreRef = useRef<InMemoryJourneyStore | null>(null)
@@ -710,6 +719,7 @@ function RaastaApp() {
             <HistoryIcon />
             <span>History</span>
           </button>
+          <button className="logout-link" type="button" onClick={onLogout}>Logout</button>
         </div>
       </header>
       {!storageAvailable && <p className="storage-notice" role="status">Storage is unavailable. Your journeys will remain available for this session only.</p>}
@@ -740,6 +750,7 @@ function RaastaApp() {
         onSendMessage={(text) => { void handleTaskConversationMessage(text, 'typed') }}
         onAskByVoice={() => { void handleStartVoice() }}
         onStopVoice={() => adapterRef.current?.stop()}
+        onFinishTask={startNewJourney}
         onStartNewTask={startNewJourney}
       /> : !journey ? <section className="hero" aria-labelledby="page-title">
         <p className="eyebrow">A calmer way forward</p>
