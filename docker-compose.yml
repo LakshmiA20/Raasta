@@ -1,0 +1,21 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      PORT: 3000
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_TIMEOUT_MS: ${OPENAI_TIMEOUT_MS:-14000}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:4173,http://localhost:5173}
+    restart: unless-stopped
+  raasta:
+    build: .
+    ports:
+      - "4173:80"
+    environment:
+      RAASTA_DEMO_MODE: ${RAASTA_DEMO_MODE:-true}
+    depends_on:
+      - api
+    restart: unless-stopped
