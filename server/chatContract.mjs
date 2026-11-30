@@ -8,6 +8,64 @@ export const validateIntentRequest = (body) => {
   return { value: { message: body.message.trim(), language: body.language } }
 }
 
+export function validateGoalRequest(body) {
+  if (!isRecord(body) || !boundedString(body.message, MAX_MESSAGE_LENGTH)) return { error: 'Message must contain 1-1600 characters.' }
+  if (sensitiveMessagePattern.test(body.message)) return { error: 'Credential-related messages are not sent to the AI provider.', sensitive: true }
+  if (!['en-IN', 'hi-IN'].includes(body.language)) return { error: 'Language is not supported.' }
+  let context
+  if (body.context !== undefined) {
+    const parsed = validateChatRequest({ message: body.message, context: body.context })
+    if (parsed.error) return parsed
+    context = parsed.value.context
+  }
+  if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CONTEXT_BYTES) return { error: 'Request context is too large.' }
+  return { value: { message: body.message.trim(), language: body.language, context } }
+}
+
+const validStringArray = (value, { maxItems, maxLength, required = false } = {}) => Array.isArray(value)
+  && value.length <= maxItems
+  && (!required || value.length > 0)
+  && value.every((item) => typeof item === 'string' && item.trim().length > 0 && item.length <= maxLength)
+const exactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+const unsupportedGoalClaim = /\b(?:you are eligible|you qualify|you will be approved|guaranteed (?:approval|success|issuance)|always accepted|approved automatically|takes?\s+(?:exactly\s+)?\d+\s+(?:working\s+)?(?:days|weeks|months))\b/i
+
+export function validateAIGoalOutput(value) {
+  if (!isRecord(value) || !boundedString(value.response, 1200) || unsupportedGoalClaim.test(value.response)) return null
+  if (value.kind === 'answer') {
+    if (!exactKeys(value, ['kind', 'response', 'groundingStatus', 'context']) || value.groundingStatus !== 'unverified'
+      || !(value.context === null || typeof value.context === 'string' && value.context.length <= 500)
+      || unsupportedGoalClaim.test(`${value.response} ${value.context ?? ''}`)) return null
+    return value
+  }
+  if (value.kind === 'clarification') {
+    if (!exactKeys(value, ['kind', 'response', 'clarificationQuestion', 'groundingStatus'])
+      || value.groundingStatus !== 'unverified' || !boundedString(value.clarificationQuestion, 300)) return null
+    return value
+  }
+  if (value.kind === 'unsupported') {
+    if (!exactKeys(value, ['kind', 'response', 'groundingStatus']) || value.groundingStatus !== 'unverified') return null
+    return value
+  }
+  if (value.kind !== 'journey' || !exactKeys(value, ['kind', 'goal', 'category', 'title', 'description', 'jurisdiction', 'confidence', 'response', 'steps', 'warnings', 'groundingStatus'])
+    || !boundedString(value.goal, 240) || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(value.category)
+    || !boundedString(value.title, 120) || !boundedString(value.description, 500)
+    || !(value.jurisdiction === null || boundedString(value.jurisdiction, 120))
+    || typeof value.confidence !== 'number' || !Number.isFinite(value.confidence) || value.confidence < 0 || value.confidence > 1
+    || value.groundingStatus !== 'illustrative' || !Array.isArray(value.steps) || value.steps.length < 2 || value.steps.length > 8
+    || !validStringArray(value.warnings, { maxItems: 8, maxLength: 400 })) return null
+  const validSteps = value.steps.every((step) => isRecord(step)
+    && exactKeys(step, ['title', 'description', 'instructions', 'documents', 'prerequisites', 'warnings'])
+    && boundedString(step.title, 120)
+    && boundedString(step.description, 400)
+    && validStringArray(step.instructions, { maxItems: 6, maxLength: 400, required: true })
+    && validStringArray(step.documents, { maxItems: 6, maxLength: 240 })
+    && validStringArray(step.prerequisites, { maxItems: 5, maxLength: 240 })
+    && validStringArray(step.warnings, { maxItems: 5, maxLength: 300 }))
+  if (!validSteps) return null
+  const content = [...value.warnings, ...value.steps.flatMap((step) => [step.description, ...step.instructions, ...step.documents, ...step.prerequisites, ...step.warnings])].join(' ')
+  return unsupportedGoalClaim.test(content) ? null : value
+}
+
 export function validateAIIntentOutput(value) {
   if (!isRecord(value) || !['bank_address_update', 'unsupported', 'unclear'].includes(value.intent)
     || !(value.matchedJourneyId === null || value.matchedJourneyId === 'bank-address-update')
@@ -38,6 +96,9 @@ function validStep(step) {
     && Array.isArray(step.instructions)
     && step.instructions.length <= 8
     && step.instructions.every((line) => typeof line === 'string' && line.length <= 400)
+    && (step.documents === undefined || Array.isArray(step.documents) && step.documents.length <= 6 && step.documents.every((line) => typeof line === 'string' && line.length <= 240))
+    && (step.prerequisites === undefined || Array.isArray(step.prerequisites) && step.prerequisites.length <= 5 && step.prerequisites.every((line) => typeof line === 'string' && line.length <= 240))
+    && (step.warnings === undefined || Array.isArray(step.warnings) && step.warnings.length <= 5 && step.warnings.every((line) => typeof line === 'string' && line.length <= 300))
     && (step.preparation === undefined || (Array.isArray(step.preparation)
       && step.preparation.length <= 8 && step.preparation.every((line) => typeof line === 'string' && line.length <= 400)))
     && (step.evidence === undefined || typeof step.evidence === 'string' && step.evidence.length <= 500)

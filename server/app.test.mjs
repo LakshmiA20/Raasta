@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { handleChatPayload, handleIntentPayload, makeChatRateLimiter } from './app.mjs'
-import { validateAIIntentOutput, validateAIOutput, validateChatRequest } from './chatContract.mjs'
-import { GroqProvider } from './openAIProvider.mjs'
+import { once } from 'node:events'
+import { createApiApp, handleChatPayload, handleGoalPayload, handleIntentPayload, makeChatRateLimiter } from './app.mjs'
+import { validateAIGoalOutput, validateAIIntentOutput, validateAIOutput, validateChatRequest } from './chatContract.mjs'
+import { GroqProvider, normalizeGoalCompletionTokens } from './openAIProvider.mjs'
 
 const makeJourney = () => ({
   id: 'journey-1',
@@ -21,6 +22,117 @@ const makeRequest = (message = 'What does this step mean?') => ({
   context: { journey: makeJourney(), recentMessages: [], language: 'en-IN', interactionMode: 'typed' },
 })
 const makeIntentRequest = (message = 'I recently moved') => ({ message, language: 'en-IN' })
+const makeGoalRequest = (message = 'I want to apply for a passport') => ({ message, language: 'en-IN' })
+const makePassportPlan = () => ({
+  kind: 'journey', goal: 'Apply for a passport', category: 'passport-application', title: 'Passport application',
+  description: 'An illustrative guide to prepare for the application.', jurisdiction: null, confidence: 0.9,
+  response: 'Here is an illustrative plan. Verify current requirements with the official authority.', groundingStatus: 'illustrative',
+  warnings: [], steps: [
+    { title: 'Check current process', description: 'Review the authority instructions.', instructions: ['Use the official authority website.'], documents: [], prerequisites: [], warnings: [] },
+    { title: 'Prepare the application', description: 'Follow the verified instructions.', instructions: ['Confirm the current accepted items before applying.'], documents: [], prerequisites: [], warnings: [] },
+  ],
+})
+const wrapGoalResult = (value) => {
+  const { kind: responseType, ...payload } = value
+  return { result: { ...payload, responseType } }
+}
+
+test('goal endpoint validates generated journeys and provides explicit no-key fallback', async () => {
+  const missing = await handleGoalPayload(makeGoalRequest(), { apiKey: '', provider: null })
+  assert.equal(missing.status, 503)
+  const valid = await handleGoalPayload(makeGoalRequest(), { apiKey: 'configured', provider: { understandGoal: async () => makePassportPlan() } })
+  assert.equal(valid.status, 200)
+  assert.equal(valid.body.response.kind, 'journey')
+  assert.equal((await handleGoalPayload(makeGoalRequest(), { apiKey: 'configured', provider: { understandGoal: async () => ({ ...makePassportPlan(), steps: [] }) } })).status, 502)
+})
+
+test('goal endpoint rejects credential content and malformed requests before provider call', async () => {
+  let called = false
+  const options = { apiKey: 'configured', provider: { understandGoal: async () => { called = true; return makePassportPlan() } } }
+  assert.equal((await handleGoalPayload(makeGoalRequest(''), options)).status, 400)
+  assert.equal((await handleGoalPayload(makeGoalRequest('My PIN is 1234'), options)).status, 422)
+  assert.equal((await handleGoalPayload({ ...makeGoalRequest(), language: 'xx' }, options)).status, 400)
+  assert.equal(called, false)
+})
+
+test('goal contract requires a non-empty actionable bounded plan', () => {
+  assert.ok(validateAIGoalOutput(makePassportPlan()))
+  assert.equal(validateAIGoalOutput({ ...makePassportPlan(), steps: Array(9).fill(makePassportPlan().steps[0]) }), null)
+  assert.equal(validateAIGoalOutput({ ...makePassportPlan(), steps: [{ ...makePassportPlan().steps[0], instructions: [] }, makePassportPlan().steps[1]] }), null)
+  assert.equal(validateAIGoalOutput({ ...makePassportPlan(), confidence: 1.1 }), null)
+  const injectedIds = makePassportPlan()
+  injectedIds.steps[0].id = 'model-made-id'
+  assert.equal(validateAIGoalOutput(injectedIds), null)
+  assert.equal(validateAIGoalOutput({ ...makePassportPlan(), sources: [{ label: 'fake source', url: 'https://example.test' }] }), null)
+  const falseClaim = makePassportPlan()
+  falseClaim.response = 'You are eligible and guaranteed approval.'
+  assert.equal(validateAIGoalOutput(falseClaim), null)
+})
+
+test('informational, clarification, and unsupported contracts omit journey-only fields', async () => {
+  const cases = [
+    { kind: 'answer', response: 'Address proof supports where you live; identity proof supports who you are.', groundingStatus: 'unverified', context: null },
+    { kind: 'clarification', response: 'Which authority do you mean?', clarificationQuestion: 'Which authority do you mean?', groundingStatus: 'unverified' },
+    { kind: 'unsupported', response: 'I can only guide administrative procedures.', groundingStatus: 'unverified' },
+  ]
+  for (const response of cases) {
+    assert.deepEqual(validateAIGoalOutput(response), response)
+    const result = await handleGoalPayload(makeGoalRequest(), { apiKey: 'configured', provider: { understandGoal: async () => response } })
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.body.response, response)
+  }
+  assert.equal(validateAIGoalOutput({ kind: 'answer', response: 'x', groundingStatus: 'unverified', context: null, steps: [] }), null)
+})
+
+test('HTTP integration serves health, chat, goal, invalid request, and provider failure responses', async (t) => {
+  const app = createApiApp({
+    apiKey: 'test-only',
+    allowedOrigins: [],
+    provider: {
+      interpret: async (message) => {
+        if (message === 'provider-failure') throw new Error('private detail')
+        return { message: 'Confirm the accepted proof with your bank.', intent: 'question', actionSuggestion: null }
+      },
+      understandGoal: async () => ({ kind: 'answer', response: 'Address proof indicates where someone lives.', groundingStatus: 'unverified', context: null }),
+    },
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
+  const base = `http://127.0.0.1:${server.address().port}`
+
+  const health = await fetch(`${base}/api/health`)
+  assert.equal(health.status, 200)
+  assert.deepEqual(await health.json(), { status: 'ok', aiConfigured: true })
+
+  const chat = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(makeRequest()) })
+  assert.equal(chat.status, 200)
+  assert.equal((await chat.json()).response.message, 'Confirm the accepted proof with your bank.')
+
+  const goal = await fetch(`${base}/api/goal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'What is address proof?', language: 'en-IN' }) })
+  assert.equal(goal.status, 200)
+  assert.equal((await goal.json()).response.kind, 'answer')
+
+  const invalid = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(makeRequest('')) })
+  assert.equal(invalid.status, 400)
+  assert.equal((await invalid.json()).code, 'INVALID_REQUEST')
+
+  const failed = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(makeRequest('provider-failure')) })
+  assert.equal(failed.status, 502)
+  assert.equal((await failed.json()).code, 'AI_PROVIDER_ERROR')
+})
+
+test('HTTP app starts and reports unavailable AI without a key', async (t) => {
+  const server = createApiApp({ apiKey: '', provider: null, allowedOrigins: [] }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
+  const base = `http://127.0.0.1:${server.address().port}`
+  const health = await fetch(`${base}/api/health`)
+  assert.deepEqual(await health.json(), { status: 'ok', aiConfigured: false })
+  const chat = await fetch(`${base}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(makeRequest()) })
+  assert.equal(chat.status, 503)
+  assert.equal((await chat.json()).code, 'AI_NOT_CONFIGURED')
+})
 
 test('initial intent endpoint handles missing key, validates supported output, and rejects malformed output', async () => {
   const missing = await handleIntentPayload(makeIntentRequest(), { apiKey: '', provider: null })
@@ -194,6 +306,93 @@ test('initial discovery provider requests strict structured output and rejects m
     provider.discoverIntent('I moved', 'en-IN'),
     { code: 'AI_INVALID_OUTPUT' }
   )
+})
+
+test('Groq goal understanding requests strict bounded output and validates it', async () => {
+  let request
+  const provider = new GroqProvider({
+    apiKey: 'test-only',
+    client: { chat: { completions: { create: async (body) => {
+      request = body
+      return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(wrapGoalResult(makePassportPlan())) } }] }
+    } } } },
+  })
+  const result = await provider.understandGoal('I want a passport', 'en-IN')
+  assert.equal(result.kind, 'journey')
+  assert.equal(request.response_format.json_schema.name, 'raasta_goal_understanding')
+  assert.equal(request.response_format.json_schema.strict, true)
+  assert.equal(request.max_completion_tokens, 5000)
+  assert.equal(request.response_format.json_schema.schema.type, 'object')
+  assert.equal(request.response_format.json_schema.schema.properties.result.anyOf.length, 4)
+})
+
+test('goal completion token budget is bounded and truncation retries once with a larger budget', async () => {
+  const requests = []
+  let attempts = 0
+  const provider = new GroqProvider({
+    apiKey: 'test-only',
+    goalMaxCompletionTokens: 4000,
+    client: { chat: { completions: { create: async (body) => {
+      requests.push(body)
+      attempts += 1
+      if (attempts === 1) throw Object.assign(new Error('max completion tokens reached before generating a valid document; output was truncated'), { status: 400, code: 'json_validate_failed' })
+      return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(wrapGoalResult(makePassportPlan())) } }] }
+    } } } },
+  })
+  const result = await provider.understandGoal('I want to apply for a passport', 'en-IN')
+  assert.equal(result.kind, 'journey')
+  assert.deepEqual(requests.map((request) => request.max_completion_tokens), [4000, 5000])
+  assert.equal(attempts, 2)
+
+  let jsonFailureCalls = 0
+  const structuredFailureProvider = new GroqProvider({
+    apiKey: 'test-only', goalMaxCompletionTokens: 4000,
+    client: { chat: { completions: { create: async () => {
+      jsonFailureCalls += 1
+      if (jsonFailureCalls === 1) throw Object.assign(new Error('Failed to generate JSON. Please adjust your prompt.'), { status: 400, code: 'json_validate_failed' })
+      return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(wrapGoalResult(makePassportPlan())) } }] }
+    } } } },
+  })
+  assert.equal((await structuredFailureProvider.understandGoal('I want a passport', 'en-IN')).kind, 'journey')
+  assert.equal(jsonFailureCalls, 2)
+
+  const finishReasons = []
+  let lengthCalls = 0
+  const finishReasonProvider = new GroqProvider({
+    apiKey: 'test-only', goalMaxCompletionTokens: 4000,
+    client: { chat: { completions: { create: async (body) => {
+      finishReasons.push(body.max_completion_tokens)
+      lengthCalls += 1
+      return lengthCalls === 1
+        ? { choices: [{ finish_reason: 'length', message: { content: '{"truncated":' } }] }
+        : { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(wrapGoalResult(makePassportPlan())) } }] }
+    } } } },
+  })
+  assert.equal((await finishReasonProvider.understandGoal('I want a passport', 'en-IN')).kind, 'journey')
+  assert.deepEqual(finishReasons, [4000, 5000])
+
+  let invalidOutputCalls = 0
+  const invalidOutputProvider = new GroqProvider({
+    apiKey: 'test-only', goalMaxCompletionTokens: 4000,
+    client: { chat: { completions: { create: async () => {
+      invalidOutputCalls += 1
+      const plan = makePassportPlan()
+      if (invalidOutputCalls === 1) plan.steps[0].instructions = []
+      return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(wrapGoalResult(plan)) } }] }
+    } } } },
+  })
+  assert.equal((await invalidOutputProvider.understandGoal('I want a passport', 'en-IN')).kind, 'journey')
+  assert.equal(invalidOutputCalls, 2)
+
+  const retryFailure = new GroqProvider({
+    apiKey: 'test-only', goalMaxCompletionTokens: 4000,
+    client: { chat: { completions: { create: async () => { throw Object.assign(new Error('max completion tokens reached; response truncated'), { status: 400, code: 'json_validate_failed' }) } } } },
+  })
+  await assert.rejects(retryFailure.understandGoal('I want a passport', 'en-IN'), { code: 'AI_OUTPUT_TRUNCATED' })
+  assert.equal(normalizeGoalCompletionTokens(undefined), 5000)
+  assert.equal(normalizeGoalCompletionTokens('bad'), 5000)
+  assert.equal(normalizeGoalCompletionTokens(300), 1024)
+  assert.equal(normalizeGoalCompletionTokens(9000), 6000)
 })
 
 

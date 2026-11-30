@@ -8,7 +8,13 @@ The optional Express API runs on Node 22. `POST /api/chat` is used only for cont
 
 The chat route applies a bounded in-memory fixed-window limit of 60 requests per minute per observed client address and returns `429 AI_RATE_LIMITED` with `Retry-After` when exceeded. This protects the small prototype from accidental request bursts; the limit resets on restart and is not shared across API replicas. Behind the bundled Nginx proxy, requests may share the proxy's observed address, so this is not a production billing-abuse control.
 
-## Request
+## Goal understanding
+
+`POST /api/goal` accepts `{ message, language, context? }`. Messages are limited to 1–1600 characters, language is `en-IN` or `hi-IN`, credential/identity phrases are rejected, and optional active journey context is validated using the chat contract. The same API rate limit applies.
+
+The Groq provider returns a discriminated response with one of `answer`, `journey`, `clarification`, or `unsupported`. Informational answers carry only response text, an unverified grounding status, and optional context; they do not require journey fields. Journey drafts carry goal, title, description, category slug, optional jurisdiction, confidence, grounding status, warnings, and 2–8 bounded steps. Clarification and unsupported results carry only their relevant response fields. The provider uses a root object with a nested `result` union keyed by `responseType` because Groq strict Structured Outputs requires an object at the schema root and disjoint `anyOf` branches. The API adapter flattens that envelope, then server and browser validate the same discriminated public contract. No model-provided IDs or source links are accepted. Generated journeys are marked `ai-illustrative`, receive app-owned IDs, and include an official-verification warning. Informational or uncertain results cannot create a journey.
+
+## Chat request
 
 `POST /api/chat` accepts JSON:
 
@@ -65,10 +71,11 @@ Errors return a safe `{ code, error }` body, including `400 INVALID_REQUEST`, `4
 
 ## Provider configuration and CORS
 
-- `OPENAI_API_KEY`: server-only secret; never use a `VITE_` prefix.
-- `OPENAI_MODEL`: server-side model setting, default `gpt-4o-mini`.
-- `OPENAI_TIMEOUT_MS`: bounded server request timeout.
+- `GROQ_API_KEY`: server-only secret; never use a `VITE_` prefix.
+- `GROQ_MODEL`: server-side model setting, default `openai/gpt-oss-20b`.
+- `GROQ_TIMEOUT_MS`: bounded server request timeout.
+- `GROQ_GOAL_MAX_COMPLETION_TOKENS`: server-only output budget for goal understanding; defaults to 5000 and is bounded to 1024–6000. A detected truncation, provider structured-generation error, or rejected goal contract may receive one retry with up to 1000 additional tokens, never above 6000.
 - `ALLOWED_ORIGINS`: comma-separated exact origins; no wildcard. Defaults permit the local Vite and Compose origins.
 - `VITE_API_BASE_URL`: public frontend base URL only, empty for same-origin `/api`.
 
-The provider uses [OpenAI's official Node SDK](https://github.com/openai/openai-node) with the [Responses API and structured JSON Schema output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses), and sets `store: false`. No key is needed for local startup or fallback behavior.
+The provider uses the OpenAI-compatible Node SDK client configured for Groq's Chat Completions API. It sets `max_completion_tokens` and strict JSON Schema output for `openai/gpt-oss-20b`; verify the current [Groq model list](https://console.groq.com/docs/models), [Chat Completions API reference](https://console.groq.com/docs/api-reference), and [Structured Outputs support](https://console.groq.com/docs/structured-outputs) when changing the model. Goal responses use discriminated schemas for informational answers, procedural journeys, clarifications and unsupported requests. Truncated or rejected output is never returned or used to create a journey; at most one bounded retry is allowed. No key is needed for local startup or the deterministic primary journey.

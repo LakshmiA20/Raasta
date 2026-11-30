@@ -84,6 +84,8 @@ export class InMemoryJourneyStore implements JourneyStore {
       title: 'Update your bank address',
       description: 'A simple guide to help you prepare for an address update.',
       category: 'bank-address-update',
+      origin: 'predefined',
+      groundingStatus: 'curated-illustrative',
       language: this.preferences.language,
       status: 'active',
       currentStepId: primarySteps[0].id,
@@ -98,6 +100,18 @@ export class InMemoryJourneyStore implements JourneyStore {
     this.undoSnapshot = null
     this.persist()
     return journey
+  }
+
+  createJourney(journey: Journey): Journey {
+    if (!journey.id || !journey.title || journey.steps.length < 1 || this.journeys.has(journey.id)) {
+      throw new Error('The journey is invalid or already exists.')
+    }
+    const copy = clone(journey)
+    this.journeys.set(copy.id, copy)
+    this.currentId = copy.id
+    this.undoSnapshot = null
+    this.persist()
+    return copy
   }
 
   getCurrent(): Journey | null {
@@ -224,7 +238,7 @@ export class InMemoryJourneyStore implements JourneyStore {
 
   private persist(): void {
     const state: PersistedState = {
-      version: 2,
+      version: 3,
       journeys: [...this.journeys.values()],
       preferences: this.preferences,
       activeJourneyId: this.currentId,

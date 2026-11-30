@@ -18,11 +18,28 @@ Root cause found in `App.processTranscript`: initial recognition was entirely lo
 | Sensitive content | API contract tests and App source path | API rejects before provider call; App skips remote discovery for locally detected sensitive phrases. |
 | Voice and typed input | App source inspection | Both still call `processTranscript`; actual microphone/browser test not run. |
 | Journey switch during discovery | App source inspection | Discovery session is invalidated on new-journey and open-history actions; no mounted UI race test. |
-| Live AI behavior | Not run | No API key configured; only mocked structured output is verified. |
+
+## Universal goal understanding and generated journeys (Phase 8.2)
 
 | Scenario | Verification | Evidence / status |
 | --- | --- | --- |
-| Fresh app shell without a key | API no-key unit test; local app browser smoke | API returns `AI_NOT_CONFIGURED`; local UI remained usable and displayed a demo fallback. Fresh browser/API proxy interaction was not isolated. |
+| Known bank goal retains curated path | Goal understanding unit test | Local recognizer creates only the predefined primary journey without calling AI. |
+| New procedural goal creates dynamic guide | Goal understanding/factory tests | Example passport plan validates; IDs are generated locally; plan is labeled illustrative. |
+| Informational, clarification, unsupported response | Client/backend parity and contract tests | Discriminated variants omit journey-only fields; these outcomes cannot be converted to a journey. |
+| Missing/invalid/oversized steps, low confidence | Client/backend contract tests | Invalid plans rejected; generated factory refuses low-confidence drafts. |
+| Journey store, actions, undo, history persistence | Store and persistence tests | Dynamic category and metadata persist; existing action executor completes and undoes generated steps. |
+| Sensitive content/provider errors | API tests and source checks | Requests are rejected before provider call; failure retains deterministic path. |
+| Active goal change and stale response | App source inspection | Only explicit goal-change cues call the planner; session guard prevents stale creation. Mounted-app race test not available. |
+| Voice/typed parity | App source inspection | Both entry modes still reach shared `processTranscript`; no microphone/browser test run. |
+| Live Groq informational, bank procedure, and contextual requests | HTTP smoke through the Vite proxy | Informational answer returned 200 as `answer`; a supported bank-address draft returned 200 with four illustrative steps; follow-up returned 200. No browser UI rendering was observed. |
+| Existing bank-address app path | Local goal service and live-call spy | Exact bank request returned the predefined local decision and made zero provider calls; the app activates its curated bank journey. |
+| Groq health, endpoint validation, and proxy | Ephemeral API + actual Vite config | `/api/health` returned 200 with AI configured; invalid input returned 400; the `/api` Vite proxy reached the API. |
+| Token exhaustion, malformed contract, and retry limit | Provider unit tests | 5000 default, configurable bounded budget, `max_completion_tokens`, at most one retry; incomplete output is never accepted. |
+| Provider failure and deterministic fallback | API and goal-service tests | Simulated failure returns a safe error; no journey mutation occurs and the local bank path remains available. |
+
+| Scenario | Verification | Evidence / status |
+| --- | --- | --- |
+| Fresh app shell without a key | API HTTP integration test; earlier local app smoke | Health reports `aiConfigured: false`; AI routes return `AI_NOT_CONFIGURED`; deterministic bank flow remains available. |
 | Existing saved journey and reload | Persistence adapter tests | Partial malformed-record restoration is tested; full browser refresh/history return was not repeated in this audit. |
 | Completed journey / empty state / loading / recoverable error | Source inspection | UI branches exist; no automated component tests. |
 | Startup without `.env` | API process startup | Started and logged deterministic fallback mode. |

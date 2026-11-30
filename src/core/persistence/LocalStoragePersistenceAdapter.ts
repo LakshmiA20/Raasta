@@ -24,6 +24,9 @@ function isStep(value: unknown): value is JourneyStep {
     && typeof value.description === 'string'
     && Array.isArray(value.instructions)
     && value.instructions.every((item) => typeof item === 'string')
+    && (value.documents === undefined || Array.isArray(value.documents) && value.documents.length <= 6 && value.documents.every((item) => typeof item === 'string' && item.length <= 240))
+    && (value.prerequisites === undefined || Array.isArray(value.prerequisites) && value.prerequisites.length <= 8 && value.prerequisites.every((item) => typeof item === 'string' && item.length <= 300))
+    && (value.warnings === undefined || Array.isArray(value.warnings) && value.warnings.length <= 8 && value.warnings.every((item) => typeof item === 'string' && item.length <= 300))
     && STEP_STATUSES.has(String(value.status))
 }
 
@@ -37,7 +40,12 @@ function isJourney(value: unknown): value is StoredJourney {
   return typeof value.id === 'string'
     && typeof value.title === 'string'
     && (value.description === undefined || typeof value.description === 'string')
-    && value.category === 'bank-address-update'
+    && typeof value.category === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value.category)
+    && (value.origin === undefined || value.origin === 'predefined' || value.origin === 'ai-generated')
+    && (value.groundingStatus === undefined || ['curated-illustrative', 'ai-illustrative', 'verified'].includes(String(value.groundingStatus)))
+    && (value.jurisdiction === undefined || typeof value.jurisdiction === 'string' && value.jurisdiction.length <= 120)
+    && (value.warnings === undefined || Array.isArray(value.warnings) && value.warnings.length <= 8 && value.warnings.every((item) => typeof item === 'string' && item.length <= 400))
+    && (value.sources === undefined || Array.isArray(value.sources) && value.sources.length <= 5 && value.sources.every((item) => isRecord(item) && typeof item.label === 'string' && item.label.length <= 120 && typeof item.url === 'string' && item.url.startsWith('https://')))
     && typeof value.language === 'string'
     && (value.status === 'active' || value.status === 'complete')
     && typeof value.currentStepId === 'string'
@@ -64,12 +72,14 @@ function isPreferences(value: unknown): boolean {
 }
 
 function migrateAndValidate(value: unknown): PersistedState | null {
-  if (!isRecord(value) || ![1, 2].includes(Number(value.version)) || !Array.isArray(value.journeys)) return null
+  if (!isRecord(value) || ![1, 2, 3].includes(Number(value.version)) || !Array.isArray(value.journeys)) return null
   const journeys = value.journeys.filter(isJourney)
   if (new Set(journeys.map((journey) => journey.id)).size !== journeys.length) return null
   const safeJourneys = journeys.map((journey) => ({
     ...journey,
     description: journey.description ?? 'A simple guide to help you prepare for an address update.',
+    origin: journey.origin ?? 'predefined',
+    groundingStatus: journey.groundingStatus ?? 'curated-illustrative',
     conversation: sanitizeConversation(journey.conversation),
   }))
   const preferences = isPreferences(value.preferences)
@@ -79,7 +89,7 @@ function migrateAndValidate(value: unknown): PersistedState | null {
     ? value.activeJourneyId
     : safeJourneys.filter((journey) => journey.status === 'active').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id ?? null
 
-  return { version: 2, journeys: safeJourneys, preferences, activeJourneyId }
+  return { version: 3, journeys: safeJourneys, preferences, activeJourneyId }
 }
 
 /** All browser storage access is isolated here and failures leave the demo usable in memory. */
@@ -108,7 +118,7 @@ export class LocalStoragePersistenceAdapter implements PersistenceAdapter {
     try {
       const safeState: PersistedState = {
         ...state,
-        version: 2,
+        version: 3,
         journeys: state.journeys.map((journey) => ({
           ...journey,
           conversation: sanitizeConversation(journey.conversation),
@@ -136,7 +146,7 @@ export class LocalStoragePersistenceAdapter implements PersistenceAdapter {
 
   private wasLegacyVersion(raw: string): boolean {
     try {
-      return JSON.parse(raw)?.version === 1
+      return JSON.parse(raw)?.version !== 3
     } catch {
       return false
     }

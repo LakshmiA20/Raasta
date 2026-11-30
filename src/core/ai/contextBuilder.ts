@@ -16,6 +16,9 @@ function toStepContext(step: JourneyStep) {
     status: step.status,
     instructions: step.instructions.slice(0, 8).map((instruction) => instruction.slice(0, 400)),
     preparation: step.preparation?.slice(0, 8).map((item) => item.slice(0, 400)),
+    documents: step.documents?.slice(0, 6).map((item) => item.slice(0, 240)),
+    prerequisites: step.prerequisites?.slice(0, 5).map((item) => item.slice(0, 240)),
+    warnings: step.warnings?.slice(0, 5).map((item) => item.slice(0, 300)),
     evidence: step.evidence?.slice(0, 500),
   }
 }

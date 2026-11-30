@@ -23,13 +23,24 @@ type JourneyStep = {
   status: StepStatus
   evidence?: string
   completedAt?: string
+  instructions: string[]
+  preparation?: string[]
+  documents?: string[]
+  prerequisites?: string[]
+  warnings?: string[]
+  source?: { label: string; url?: string; verifiedAt?: string }
 }
 
 type Journey = {
   id: string
   title: string
   description: string
-  category: 'bank-address-update'
+  category: string // bounded lowercase slug, e.g. bank-address-update or passport-application
+  origin?: 'predefined' | 'ai-generated'
+  groundingStatus?: 'curated-illustrative' | 'ai-illustrative' | 'verified'
+  jurisdiction?: string
+  warnings?: string[]
+  sources?: { label: string; url: string }[]
   language: string
   status: JourneyStatus
   currentStepId: string
@@ -46,16 +57,16 @@ type AppPreferences = {
 }
 
 type PersistedState = {
-  version: 2
+  version: 3
   journeys: Journey[]
   preferences: AppPreferences
   activeJourneyId: string | null
 }
 ```
 
-Version 1 data is migrated on load by adding a description and an empty conversation when absent, then choosing the most recently updated active journey. Unsupported versions and malformed entries are ignored safely.
+Versions 1 and 2 migrate on load to version 3, adding missing metadata defaults and retaining valid journey progress and conversation. Version 3 accepts bounded category slugs and generated journey metadata. Unsupported versions and malformed entries are ignored safely.
 
-The `category` is intentionally narrow until another journey is approved. Do not create a generic CMS or procedure database for the prototype.
+Categories are short slugs supplied by validated goal understanding, not an app-side procedure catalog or phrase whitelist. Generated journey IDs are minted by the application; model output never supplies journey or step IDs. Progress remains derived from step status.
 
 ## Primary journey seed
 

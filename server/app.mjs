@@ -1,5 +1,5 @@
 import express from 'express'
-import { MAX_CONTEXT_BYTES, validateAIIntentOutput, validateAIOutput, validateChatRequest, validateIntentRequest } from './chatContract.mjs'
+import { MAX_CONTEXT_BYTES, validateAIGoalOutput, validateAIIntentOutput, validateAIOutput, validateChatRequest, validateGoalRequest, validateIntentRequest } from './chatContract.mjs'
 
 const DEFAULT_ORIGINS = ['http://localhost:4173', 'http://localhost:5173', 'http://127.0.0.1:4173', 'http://127.0.0.1:5173']
 
@@ -86,6 +86,20 @@ export async function handleIntentPayload(body, { provider = null, apiKey = proc
   }
 }
 
+export async function handleGoalPayload(body, { provider = null, apiKey = process.env.GROQ_API_KEY } = {}) {
+  const parsed = validateGoalRequest(body)
+  if (parsed.error) return { status: parsed.sensitive ? 422 : 400, body: { code: parsed.sensitive ? 'AI_SENSITIVE_INPUT' : 'INVALID_REQUEST', error: parsed.error } }
+  if (!apiKey || !provider) return { status: 503, body: { code: 'AI_NOT_CONFIGURED', error: 'AI goal understanding is unavailable. The local bank address journey remains available.' } }
+  try {
+    const output = validateAIGoalOutput(await provider.understandGoal(parsed.value.message, parsed.value.language, parsed.value.context))
+    if (!output) return { status: 502, body: { code: 'AI_INVALID_RESPONSE', error: 'Raasta AI returned a goal response that could not be safely used.' } }
+    return { status: 200, body: { mode: 'ai', response: output } }
+  } catch (error) {
+    const failure = safeProviderError(error)
+    return { status: failure.status, body: { code: failure.code, error: failure.error } }
+  }
+}
+
 export function createApiApp({ provider = null, apiKey = process.env.GROQ_API_KEY, allowedOrigins = process.env.ALLOWED_ORIGINS } = {}) {
   const app = express()
   const originList = Array.isArray(allowedOrigins)
@@ -107,6 +121,10 @@ export function createApiApp({ provider = null, apiKey = process.env.GROQ_API_KE
   })
   app.post('/api/intent', rateLimit, async (req, res) => {
     const result = await handleIntentPayload(req.body, { provider, apiKey })
+    return res.status(result.status).json(result.body)
+  })
+  app.post('/api/goal', rateLimit, async (req, res) => {
+    const result = await handleGoalPayload(req.body, { provider, apiKey })
     return res.status(result.status).json(result.body)
   })
 

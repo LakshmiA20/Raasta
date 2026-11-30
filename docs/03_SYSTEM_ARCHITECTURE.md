@@ -30,7 +30,9 @@ flowchart TD
   Conversation -->|question / explanation| ClientProvider[HTTP AIProvider adapter]
   ClientProvider -->|POST /api/chat| API[Minimal Express API]
   API --> Validation[Request / response validation]
-  Validation --> OpenAI[OpenAI Responses API]
+  Validation --> Groq[Groq API · strict structured output]
+  App --> Goal[Goal understanding]
+  Goal -->|POST /api/goal| API
   Conversation -. unavailable / no key .-> Rules[Deterministic illustrative response engine]
   Actions --> JourneyStore
 ```
@@ -60,7 +62,7 @@ Own the no-key critical path:
 
 ### AI API and provider
 
-The Express API validates and bounds input, holds `OPENAI_API_KEY` server-side, calls a replaceable provider adapter, and validates the structured response. The OpenAI implementation uses the official Node SDK and Responses API. Missing configuration, timeout, rate limit, malformed output, and provider failure return safe errors; the client labels its deterministic response as demo guidance. Startup and meaningful prototype use do not require a key.
+The Express API validates and bounds input, holds `GROQ_API_KEY` server-side, calls the Groq provider through the OpenAI-compatible Node SDK, and validates structured outputs for chat, initial intent and general goal understanding. `POST /api/goal` can return information, clarification, unsupported status or a generated journey draft; the browser validates and normalizes the draft before `JourneyStore.createJourney` persists it. Generated journeys have app-created IDs and are explicitly illustrative because the prototype has no retrieval corpus or official-source verification. Missing configuration, timeout, rate limit, malformed output and provider failure return safe errors; the client retains the deterministic bank-address path and never claims AI understanding when the provider is unavailable.
 
 ### Journey store
 
@@ -98,4 +100,4 @@ The frontend remains a static Vite build served by Nginx. Docker Compose runs th
 - No authentication: explicitly outside scope.
 - No live bank/government integrations: explicitly outside scope.
 - No multi-agent orchestration: unnecessary for one curated procedure.
-- The initial AI provider is OpenAI behind the replaceable `AIProvider` boundary. No external voice vendor is selected; browser speech APIs remain the voice implementation.
+- Groq is the optional AI provider behind the replaceable `AIProvider` boundary. The existing bank-address journey remains deterministic and available without a key. No external voice vendor is selected; browser speech APIs remain the voice implementation.

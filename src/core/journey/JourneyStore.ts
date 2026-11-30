@@ -3,6 +3,7 @@ import type { AppPreferences, ConversationMessage, Journey } from '../types'
 /** Journey mutations are introduced in later phases behind this boundary. */
 export interface JourneyStore {
   createPrimaryJourney(): Journey
+  createJourney(journey: Journey): Journey
   getCurrent(): Journey | null
   getActiveId(): string | null
   getById(id: string): Journey | undefined

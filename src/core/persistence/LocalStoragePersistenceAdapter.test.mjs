@@ -57,3 +57,25 @@ test('unavailable browser storage degrades to a null load and reports unavailabl
   assert.equal(adapter.load(), null)
   assert.equal(adapter.isAvailable, false)
 }))
+
+test('version 3 persistence restores generated journey metadata and step guidance', () => withStorage({
+  setItem(_key, value) { this.value = value }, getItem() { return this.value ?? null },
+}, () => {
+  const adapter = new LocalStoragePersistenceAdapter()
+  const generated = {
+    ...makeJourney('passport-1'), title: 'Passport application', category: 'passport-application',
+    origin: 'ai-generated', groundingStatus: 'ai-illustrative', jurisdiction: 'India',
+    currentStepId: 'step-01',
+    warnings: ['Illustrative; verify with the official authority.'], sources: [],
+    steps: [
+      { id: 'step-01', title: 'Check process', description: 'Use official instructions.', instructions: ['Review the official authority site.'], prerequisites: ['Know the application type.'], warnings: ['Requirements may vary.'], status: 'current' },
+      { id: 'step-02', title: 'Prepare', description: 'Follow confirmed instructions.', instructions: ['Verify current requirements.'], status: 'upcoming' },
+    ],
+  }
+  adapter.save({ version: 3, journeys: [generated], preferences: { language: 'en-IN', demoMode: true }, activeJourneyId: generated.id })
+  const restored = adapter.load()
+  assert.equal(restored.version, 3)
+  assert.equal(restored.journeys[0].category, 'passport-application')
+  assert.equal(restored.journeys[0].origin, 'ai-generated')
+  assert.equal(restored.journeys[0].steps[0].prerequisites[0], 'Know the application type.')
+}))

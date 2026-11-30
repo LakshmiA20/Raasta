@@ -182,6 +182,14 @@ This user-approved phase audits and hardens the existing primary journey. It doe
 
 **Gate:** all targeted intent examples must classify safely; unsupported and ambiguous inputs never create a journey; invalid/low-confidence AI output is rejected; no-key typed/voice-shared path remains usable; existing tests/build and Compose configuration pass. Live AI and browser voice results are reported separately.
 
+### Phase 8.2 — Universal goal understanding and generated journeys
+
+**Root cause:** the initial flow only created `bank-address-update`; `Journey.category` and persistence validation also rejected every other category, and there was no journey-draft response contract or generic store creation operation.
+
+**Scope:** optional Groq structured goal understanding at `POST /api/goal`; distinguish information, procedure, clarification, and unsupported requests; create app-owned IDs for bounded generated checklists; persist generated journey metadata with version 3 migration; support clear goal changes from the active journey; keep the curated bank flow deterministic without a key; never trust model output as a store/action mutation.
+
+**Gate:** generated response validation rejects malformed/oversized/low-confidence journeys; informational and unclear results never create journeys; generated journeys can be created, navigated, completed, undone, persisted and reopened through existing boundaries; bank-address regressions pass; no-key startup remains useful; TypeScript/build/tests/Compose/diff checks pass. Live Groq request verification is separate and requires an available key.
+
 ## Deferred scope
 
 The income-certificate journey, live institutional integrations, authentication, database persistence, broad multilingual coverage, and production infrastructure remain deferred. The income-certificate journey may begin only after the primary journey passes Phase 7 quality checks or an explicitly approved equivalent milestone.

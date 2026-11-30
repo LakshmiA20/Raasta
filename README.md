@@ -13,7 +13,7 @@ The Round 2 prototype focuses on one complete journey: guidance for updating a b
 
 ## Current implementation status
 
-The prototype includes the mobile-first dashboard, browser voice input/output, deterministic address-update intent and fallback guidance, a journey workspace with checklist actions and undo, and local journey persistence with History/reopen. Contextual questions use an optional server-side OpenAI integration when configured. AI keys are not required to start or use the deterministic demo. The guide remains illustrative and does not connect to a bank.
+The prototype includes the mobile-first dashboard, browser voice input/output, a deterministic bank-address journey, optional Groq-powered goal understanding and generated illustrative journeys, a journey workspace with checklist actions and undo, and local persistence with History/reopen. AI keys are not required to start or use the deterministic bank demo. Generated guidance is unverified and must be confirmed with the relevant official authority; Raasta does not connect to institutions.
 
 ## Architecture at a glance
 
@@ -22,7 +22,7 @@ flowchart LR
   UI[React + Vite] --> Voice[Browser voice adapter]
   UI --> Actions[Local journey actions]
   UI -->|/api/chat| API[Express API]
-  API --> Provider[OpenAI official Node SDK]
+  API --> Provider[Groq API via OpenAI-compatible SDK]
   Actions --> Store[Journey store]
   Store --> Local[(localStorage)]
   UI -. no key / failure .-> Rules[Deterministic demo answers]
@@ -62,7 +62,9 @@ npm run dev
 
 Open the local Vite URL shown in the terminal.
 
-Copy `.env.example` to `.env` to configure the API. Leave `OPENAI_API_KEY` blank to use fallback mode; add a key only to the untracked local `.env` to enable genuine AI replies. `OPENAI_API_KEY` is read only by the Node API. For direct cross-origin hosting, configure `ALLOWED_ORIGINS` with the exact frontend origin and set the public `VITE_API_BASE_URL` for the frontend build.
+Create an ignored `.env` file in the repository root to configure the API. Leave `GROQ_API_KEY` blank to use fallback mode; add the key only to this local file to enable AI goal understanding and contextual replies. The key is read only by the Node API. The default model is `openai/gpt-oss-20b`, which Groq documents for strict structured outputs. `GROQ_GOAL_MAX_COMPLETION_TOKENS` optionally adjusts goal response length (default 5000, maximum 6000); it is server-only. For direct cross-origin hosting, configure `ALLOWED_ORIGINS` with the exact frontend origin and set the public `VITE_API_BASE_URL` for the frontend build.
+
+Supported server variables include `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_TIMEOUT_MS`, and `GROQ_GOAL_MAX_COMPLETION_TOKENS`. The last value is bounded by the API to 1024–6000 tokens.
 
 Useful checks:
 
@@ -89,7 +91,7 @@ Open http://localhost:4173.
 
 ## Safety boundaries
 
-Raasta must not request or store OTPs, PINs, passwords, full account credentials, Aadhaar, passport, PAN, or unnecessary personal identifiers. Credential and named identity-number messages are kept out of provider requests and excluded from local conversation storage; long numeric strings are redacted before persistence and provider transmission. Other contextual messages may be sent to OpenAI when a server key is configured. Local storage is not encrypted. Raasta must distinguish illustrative guidance from verified local requirements and must not guarantee eligibility, approval, timing, or official outcomes.
+Raasta must not request or store OTPs, PINs, passwords, full account credentials, Aadhaar, passport, PAN, or unnecessary personal identifiers. Credential and named identity-number messages are kept out of provider requests and excluded from local conversation storage; long numeric strings are redacted before persistence and provider transmission. Non-sensitive goals and contextual messages may be sent to Groq when the server key is configured. Local storage is not encrypted. Generated journeys are illustrative, not verified; Raasta must not guarantee eligibility, approval, timing, or official outcomes.
 
 ## Hackathon handoff
 

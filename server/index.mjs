@@ -16,6 +16,7 @@ const provider = apiKey
       timeoutMs: Number.isFinite(timeoutMs)
         ? Math.min(Math.max(timeoutMs, 2000), 30000)
         : 14000,
+      goalMaxCompletionTokens: process.env.GROQ_GOAL_MAX_COMPLETION_TOKENS,
     })
   : null
 

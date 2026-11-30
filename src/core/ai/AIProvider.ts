@@ -23,6 +23,33 @@ export type AIJourneyIntentResponse = {
   response: string
 }
 
+export type GeneratedStepDraft = {
+  title: string
+  description: string
+  instructions: string[]
+  documents: string[]
+  prerequisites: string[]
+  warnings: string[]
+}
+
+export type GoalUnderstandingResponse =
+  | { kind: 'answer'; response: string; groundingStatus: 'unverified'; context: string | null }
+  | { kind: 'clarification'; response: string; clarificationQuestion: string; groundingStatus: 'unverified' }
+  | { kind: 'unsupported'; response: string; groundingStatus: 'unverified' }
+  | {
+      kind: 'journey'
+      goal: string
+      category: string
+      title: string
+      description: string
+      jurisdiction: string | null
+      confidence: number
+      response: string
+      steps: GeneratedStepDraft[]
+      warnings: string[]
+      groundingStatus: 'illustrative'
+    }
+
 export type AIJourneyContext = {
   id: string
   title: string
@@ -44,4 +71,5 @@ export type AIConversationContext = {
 export interface AIProvider {
   interpret(message: string, context: AIConversationContext): Promise<AIResponse>
   discoverIntent(message: string, language: string): Promise<AIJourneyIntentResponse>
+  understandGoal(message: string, language: string, currentJourney?: AIConversationContext): Promise<GoalUnderstandingResponse>
 }

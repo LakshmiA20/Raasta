@@ -21,13 +21,21 @@ export type JourneyStep = {
   completedAt?: string
   preparation?: string[]
   source?: { label: string; url?: string; verifiedAt?: string }
+  documents?: string[]
+  prerequisites?: string[]
+  warnings?: string[]
 }
 
 export type Journey = {
   id: string
   title: string
   description: string
-  category: 'bank-address-update'
+  category: string
+  origin?: 'predefined' | 'ai-generated'
+  groundingStatus?: 'curated-illustrative' | 'ai-illustrative' | 'verified'
+  jurisdiction?: string
+  warnings?: string[]
+  sources?: Array<{ label: string; url: string }>
   language: string
   status: JourneyStatus
   currentStepId: string
@@ -44,7 +52,7 @@ export type AppPreferences = {
 }
 
 export type PersistedState = {
-  version: 2
+  version: 3
   journeys: Journey[]
   preferences: AppPreferences
   activeJourneyId: string | null

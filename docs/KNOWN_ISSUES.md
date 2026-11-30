@@ -10,12 +10,22 @@ No P0 issue was found in the inspected code or executed tests. This is not a sec
 
 The prior initial-entry path used a strict local keyword conjunction and had no AI intent call until after a journey was active. Natural formulations without each expected keyword therefore fell into a generic clarification. Initial discovery now combines broad local semantic cues with an optional structured AI classification for ambiguous requests. Only the stable `bank-address-update` ID can start the primary journey, and ambiguous/low-confidence results cannot create one. Local/no-key operation remains available. Live model accuracy remains unverified without credentials and must be checked in a supported browser before treating provider classification quality as established.
 
+## Phase 8.2 goal/journey limitations
+
+Goal understanding remains behind the existing provider/store boundaries. Generated procedures remain illustrative because there is no retrieval or official-source verification; source URLs are not generated or presented as verified. Jurisdiction-specific processes must be checked with the official authority. With no provider, only the curated bank address journey is available as procedural guidance.
+
+## Phase 8.2A Groq reliability verification
+
+The ignored local `.env` contains a configured Groq key; its value was never printed or logged. The live `openai/gpt-oss-20b` Chat Completions integration was exercised through the actual Vite `/api` proxy: health, informational response, a four-step illustrative bank-address draft, and a contextual follow-up all returned valid HTTP 200 responses. The existing app path still resolves a clear bank-address request locally without calling AI. Invalid API input returned 400. A simulated provider failure returned a controlled safe error; automated tests confirm the deterministic fallback remains available. These were API-level checks, not a manual browser rendering or microphone session.
+
+The initial direct local HTTP probes failed because the default command sandbox could not connect to loopback listeners. Running the HTTP integration in an approved elevated test process succeeded, and a Vite proxy smoke test confirmed the configured target `http://127.0.0.1:3000`. No port, bind-address, or Vite proxy defect was reproduced.
+
 ## P1 — resolve or verify before public deployment
 
 - **Docker runtime not verified:** `docker compose config -q` passes, but `docker compose up --build -d` could not connect to the Docker Desktop Linux engine because it was not running. The frontend/API container launch path remains unverified in this environment.
 - **Real browser voice not tested:** speech recognition, microphone permission flows, response synthesis, interruption, and device/browser behavior need a supported-browser smoke test. The audit did not request microphone access.
-- **Live AI provider not tested:** no API key was configured. SDK request shape and provider failures are covered by mocks; real credentials, model availability, quota, latency, and live structured output remain unverified.
-- **Browser-to-API proxy not isolated:** the existing local app page was reachable and its typed fallback was observed. A fresh Vite port could not be reached through the in-app browser, so the dev proxy path was not confirmed end to end in a fresh browser session.
+- **Live AI breadth remains limited:** the configured model, informational schema, bank-address procedural schema, contextual chat schema, and Vite proxy passed live smoke requests. This does not establish general accuracy, quota, sustained latency, or correctness for every prompt.
+- **Browser rendering not manually checked:** live API responses passed through Vite, but no manual browser session verified the rendered conversation, responsive layout, or speech behavior in this phase.
 - **No participant sessions yet:** complete 3–5 informal tests using `USER_TESTING_PLAN.md` before claiming usability validation.
 
 ## P2 — known prototype limitations
@@ -37,6 +47,6 @@ The prior initial-entry path used a strict local keyword conjunction and had no 
 
 1. Start Docker Desktop and verify a fresh Compose build and no-key UI/API request.
 2. In Chrome or another browser that exposes Web Speech APIs, verify microphone permission, continuous follow-up, synthesis, cancel, and unsupported-language fallback.
-3. If enabling OpenAI, use a server-only key and run a non-sensitive smoke conversation; confirm provider response, timeout, and rate-limit behavior.
+3. If enabling Groq, use a server-only key and run a non-sensitive smoke conversation and generated-journey request; confirm provider response, timeout, rate-limit and schema behavior.
 4. Run 3–5 participant sessions and record anonymized findings using `USER_TESTING_PLAN.md`.
 5. Address any P0/P1 findings before public deployment; do not describe the prototype as production-ready solely on the basis of automated checks.

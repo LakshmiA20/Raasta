@@ -1,7 +1,6 @@
 import { type FormEvent, type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { foundationCapabilities } from '../core/foundation'
-import { recognizeIntent } from '../core/intent/intentRecognizer'
-import { discoverInitialIntent } from '../core/intent/intentDiscovery'
+import { understandGoal as understandUserGoal } from '../core/intent/goalUnderstanding'
 import type { VoiceCapabilities } from '../core/voice/VoiceAdapter'
 import { BrowserVoiceAdapter } from '../core/voice/BrowserVoiceAdapter'
 import { transitionVoiceState } from '../core/voice/voiceStateMachine'
@@ -199,30 +198,21 @@ export function App() {
       return
     }
     if (discoveryRequestRef.current) return
-    const affirmative = /\b(yes|yeah|correct|right|that is right|exactly|bank|account)\b/i.test(trimmedText)
-    const recognitionText = pendingClarification && affirmative
-      ? 'I want to update my address in my bank account'
+    const recognitionText = pendingClarification
+      ? `Raasta asked: ${response}. The user's clarification is: ${trimmedText}`
       : trimmedText
-    const localResult = recognizeIntent(recognitionText)
-    let result = localResult
-    let source = 'Local demo recognition'
-    if (localResult.kind === 'clarification' && !containsSensitiveMessage(recognitionText) && !discoveryRequestRef.current) {
-      discoveryRequestRef.current = true
-      const requestSession = discoverySessionRef.current
-      try {
-        const discovered = await discoverInitialIntent(recognitionText, selectedLanguage, aiProviderRef.current!)
-        if (requestSession !== discoverySessionRef.current) return
-        result = discovered.result
-        source = discovered.source === 'ai' ? 'AI intent recognition' : discovered.source === 'fallback' ? 'AI unavailable · local fallback' : 'Local demo recognition'
-      } finally {
-        if (requestSession === discoverySessionRef.current) discoveryRequestRef.current = false
-      }
-    } else if (localResult.kind === 'clarification' && containsSensitiveMessage(recognitionText)) {
-      source = 'Local safety response'
+    discoveryRequestRef.current = true
+    const requestSession = discoverySessionRef.current
+    let decision
+    try {
+      decision = await understandUserGoal(recognitionText, selectedLanguage, aiProviderRef.current!)
+    } finally {
+      if (requestSession === discoverySessionRef.current) discoveryRequestRef.current = false
     }
-    setDiscoverySource(source)
+    if (requestSession !== discoverySessionRef.current) return
+    setDiscoverySource(decision.source === 'ai' ? 'AI-assisted goal understanding' : decision.source === 'fallback' ? 'AI unavailable · local fallback' : 'Local guidance')
 
-    if (result.kind === 'recognized') {
+    if (decision.kind === 'predefined') {
       setPendingClarification(false)
       const activeJourney = journeyStore.createPrimaryJourney()
       setJourney({ ...activeJourney, steps: [...activeJourney.steps] })
@@ -230,20 +220,30 @@ export function App() {
       setHistoryItems(journeyStore.listJourneys())
       setStorageAvailable(persistenceRef.current?.isAvailable ?? false)
       await speakResponse(
-        result.response ?? 'I understand. You want to update the address linked to your bank account. I’ll keep that task ready for the next step.',
+        decision.response,
         'idle',
       )
       return
     }
 
-    setPendingClarification(result.kind === 'clarification')
-    if (result.kind === 'unsupported') {
-      setError(result.reason)
-      await speakResponse(result.response, 'idle')
-    } else {
-      setError(result.reason)
-      await speakResponse(result.question, 'clarification')
+    if (decision.kind === 'journey') {
+      setPendingClarification(false)
+      const activeJourney = journeyStore.createJourney(decision.journey)
+      setJourney({ ...activeJourney, steps: [...activeJourney.steps] })
+      setConversation(activeJourney.conversation ?? [])
+      appendConversation([{ role: 'user', text: trimmedText }, { role: 'raasta', text: decision.response }])
+      setHistoryItems(journeyStore.listJourneys())
+      setStorageAvailable(persistenceRef.current?.isAvailable ?? false)
+      setConversationOpen(true)
+      setConversationMode('ai')
+      setFallbackNotice('AI-generated illustrative guide · verify current requirements with the official authority.')
+      await speakResponse(decision.response, 'idle')
+      return
     }
+
+    setPendingClarification(decision.kind === 'clarification')
+    setError(decision.source === 'fallback' ? 'AI is unavailable.' : '')
+    await speakResponse(decision.response, decision.kind === 'clarification' ? 'clarification' : 'idle')
   }
 
   // The adapter subscription is intentionally created once. Route events through the
@@ -292,6 +292,8 @@ export function App() {
       return
     }
 
+    const possibleGoalChange = !options.retry && /\b(actually|instead|switch(?:ing)?\s+(?:to|from)|change\s+(?:my|the)\s+goal)\b/i.test(text)
+
     if (conversationRequestRef.current) return
     if (!options.retry && containsSensitiveMessage(text)) {
       runDeterministicAnswer(text, source, journey)
@@ -308,6 +310,40 @@ export function App() {
     try {
       const previousMessages = options.retry ? conversation.slice(0, -2) : conversation
       const context = buildAIConversationContext(journey, previousMessages, selectedLanguage, source)
+      if (possibleGoalChange) {
+        const goal = await understandUserGoal(redactIdentifiers(text), selectedLanguage, aiProviderRef.current!, context)
+        if (requestSession !== conversationSessionRef.current) return
+        if (goal.kind === 'journey' || goal.kind === 'predefined') {
+          const activated = goal.kind === 'journey' ? journeyStore.createJourney(goal.journey) : journeyStore.createPrimaryJourney()
+          setJourney({ ...activated, steps: [...activated.steps] })
+          setConversation(activated.conversation ?? [])
+          appendConversation([{ role: 'user', text }, { role: 'raasta', text: goal.response }])
+          setHistoryItems(journeyStore.listJourneys())
+          setConversationMode('ai')
+          setFallbackNotice(goal.kind === 'journey' ? 'AI-generated illustrative guide · verify current requirements with the official authority.' : '')
+          setPendingAISuggestion(null)
+          setRetryQuery(null)
+          setTranscript(text)
+          if (source === 'voice') void speakResponse(goal.response, 'idle')
+          return
+        }
+        if (goal.kind === 'clarification' || goal.kind === 'unsupported') {
+          appendConversation([{ role: 'user', text }, { role: 'raasta', text: goal.response }])
+          setConversationMode(goal.source === 'ai' ? 'ai' : 'fallback')
+          setFallbackNotice(goal.source === 'ai' ? 'AI-assisted guidance · check official requirements.' : 'Using local demo guidance.')
+          setPendingAISuggestion(null)
+          setRetryQuery(null)
+          if (source === 'voice') void speakResponse(goal.response, goal.kind === 'clarification' ? 'clarification' : 'idle')
+          return
+        }
+        if (goal.kind === 'fallback') {
+          appendConversation([{ role: 'user', text }, { role: 'raasta', text: goal.response }])
+          setConversationMode('fallback')
+          setFallbackNotice('AI is unavailable; the current journey remains unchanged.')
+          if (source === 'voice') void speakResponse(goal.response, 'idle')
+          return
+        }
+      }
       const result = await aiProviderRef.current!.interpret(redactIdentifiers(text), context)
       if (requestSession !== conversationSessionRef.current) return
       const validated = validateAIResponse(result, context.journey)
@@ -553,7 +589,7 @@ export function App() {
           const progress = journeyStore.getProgress(item.id)
           const status = item.status === 'complete' ? 'Completed' : item.id === journeyStore.getActiveId() ? 'Active' : progress.completed ? 'In progress' : 'Not started'
           return <li className="history-card" key={item.id}>
-            <div className="history-card-heading"><div><p className="eyebrow">Bank address update</p><h2>{item.title}</h2><p className="history-description">{item.description}</p></div><span className={`history-status ${item.status === 'complete' ? 'is-complete' : ''}`}>{status}</span></div>
+          <div className="history-card-heading"><div><p className="eyebrow">{item.origin === 'ai-generated' ? 'AI-generated guide' : item.category === 'bank-address-update' ? 'Bank address update' : item.category.replaceAll('-', ' ')}</p><h2>{item.title}</h2><p className="history-description">{item.description}</p></div><span className={`history-status ${item.status === 'complete' ? 'is-complete' : ''}`}>{status}</span></div>
             <p className="history-card-progress">{progress.completed} of {progress.total} steps complete</p>
             <p className="history-updated">Last updated <time dateTime={item.updatedAt}>{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.updatedAt))}</time></p>
             <button className="secondary-button" type="button" onClick={() => openJourney(item.id)}>{item.status === 'complete' ? 'Review journey' : 'Continue journey'}</button>
@@ -618,7 +654,7 @@ export function App() {
       </section> : <section className="workspace" aria-labelledby="journey-title">
         <div className="workspace-heading">
           <div>
-            <p className="eyebrow">Illustrative guidance · requirements vary by bank</p>
+            <p className="eyebrow">{journey.origin === 'ai-generated' ? 'AI-generated illustrative guidance · verify with the official authority' : 'Illustrative guidance · requirements vary by bank'}</p>
             <h1 id="journey-title">{journey.title}</h1>
             <p className="workspace-intro">{journey.description}</p>
           </div>
@@ -651,11 +687,18 @@ export function App() {
                 <h2 id="current-step-title">{currentStep.title}</h2>
                 <p className="step-description">{currentStep.description}</p>
                 <ol className="instruction-list">{currentStep.instructions.map((instruction) => <li key={instruction}>{instruction}</li>)}</ol>
-                {currentStep.preparation && <details className="preparation-details">
+                {(currentStep.preparation?.length || currentStep.documents?.length || currentStep.prerequisites?.length) ? <details className="preparation-details">
                   <summary>Before you begin</summary>
-                  <ul>{currentStep.preparation.map((item) => <li key={item}>{item}</li>)}</ul>
-                </details>}
-                <p className="illustrative-note">This is general illustrative guidance. Confirm the current process and accepted documents with your bank.</p>
+                  {currentStep.preparation?.length ? <ul>{currentStep.preparation.map((item) => <li key={item}>{item}</li>)}</ul> : null}
+                  {currentStep.documents?.length ? <><strong>Documents to verify</strong><ul>{currentStep.documents.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
+                  {currentStep.prerequisites?.length ? <><strong>Prerequisites</strong><ul>{currentStep.prerequisites.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
+                </details> : null}
+                {journey.origin === 'ai-generated'
+                  ? <p className="illustrative-note">This guide is AI-generated and unverified. Confirm current requirements with the relevant official authority{journey.jurisdiction ? ` for ${journey.jurisdiction}` : ''} before acting.</p>
+                  : <p className="illustrative-note">This is general illustrative guidance. Confirm the current process and accepted documents with your bank.</p>}
+                {journey.warnings?.map((warning, index) => <p className="illustrative-note" key={`journey-warning-${index}`}>{warning}</p>)}
+                {currentStep.warnings?.map((warning, index) => <p className="illustrative-note" key={`step-warning-${index}`}>{warning}</p>)}
+                {journey.sources?.length ? <ul className="source-list" aria-label="Journey sources">{journey.sources.map((source) => <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.label}</a></li>)}</ul> : null}
                 <div className="step-actions">
                   <button className="secondary-button" type="button" onClick={() => navigateStep(-1)} disabled={stepIndex === 0}>Previous</button>
                   <button className="primary-button" type="button" onClick={completeCurrentStep}>Mark step complete</button>
