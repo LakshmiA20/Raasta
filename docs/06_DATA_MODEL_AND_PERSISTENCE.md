@@ -2,11 +2,11 @@
 
 ## Persistence decision
 
-The current curated bank journey uses browser localStorage for history and reopening. Phase 2 generated task plans are transient previews and are not persisted. PostgreSQL schema and server-side task persistence are planned for a later phase; do not assume database credentials. The existing frontend demo login is not real authentication and cannot provide user-level data isolation.
+The current curated bank journey uses browser localStorage for history and reopening. Generated task workspaces and their checkpoint completion states are transient in-memory state, separate from the legacy `Journey` model and persistence adapter. They are not written to localStorage or included in legacy journey history. PostgreSQL schema and server-side task persistence are planned for a later phase; do not assume database credentials. The existing frontend demo login is not real authentication and cannot provide user-level data isolation.
 
 ## Runtime versus persisted state
 
-Runtime-only state includes voice state, microphone permission status, interim transcript, active response playback, pending confirmation, and transient errors. It must not be written to localStorage.
+Runtime-only state includes voice state, microphone permission status, interim transcript, active response playback, pending confirmation, transient errors, and generated-task workspace/checkpoint state. It must not be written to localStorage.
 
 Persisted state includes journeys, language preference, the selected journey ID, and up to 40 recent conversation messages on each journey so a user can continue that conversation after reopening. Credential and named identity-number messages are excluded, long numeric strings are redacted before storage, and voice runtime state is never persisted. `localStorage` is origin-scoped browser storage, not encrypted storage; do not treat it as a secure vault.
 

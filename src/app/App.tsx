@@ -4,9 +4,10 @@ import { recognizeIntent } from '../core/intent/intentRecognizer'
 import type { VoiceCapabilities } from '../core/voice/VoiceAdapter'
 import { BrowserVoiceAdapter } from '../core/voice/BrowserVoiceAdapter'
 import { transitionVoiceState } from '../core/voice/voiceStateMachine'
-import type { Journey, TaskDraft, VoiceState } from '../core/types'
+import type { GeneratedTask, Journey, VoiceState } from '../core/types'
 import { InMemoryJourneyStore } from '../core/journey/InMemoryJourneyStore'
 import { isSensitiveTaskRequest } from '../core/ai/taskGeneration'
+import { createGeneratedTask, toggleGeneratedCheckpoint } from '../core/tasks/generatedTask'
 import { respondToQuestion, type ConversationMessage } from '../core/conversation/responseEngine'
 import { recognizeJourneyAction } from '../core/journey/actionRecognizer'
 import { executeJourneyAction } from '../core/journey/actionExecutor'
@@ -16,6 +17,7 @@ import type { AIProvider, AISuggestedAction } from '../core/ai/AIProvider'
 import { actionForSuggestion, isJourneySnapshotCurrent, validateAIResponse } from '../core/ai/responseValidation'
 import { buildAIConversationContext, containsSensitiveMessage, redactIdentifiers } from '../core/ai/contextBuilder'
 import { LoginPage } from './LoginPage'
+import { TaskWorkspace } from './TaskWorkspace'
 
 const languageOptions = [
   { code: 'en-IN', label: 'English' },
@@ -106,7 +108,7 @@ function RaastaApp() {
   const [pendingAISuggestion, setPendingAISuggestion] = useState<{ action: AISuggestedAction; source: 'voice' | 'typed' } | null>(null)
   const [aiRequestPending, setAIRequestPending] = useState(false)
   const [taskGenerationPending, setTaskGenerationPending] = useState(false)
-  const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null)
+  const [generatedTask, setGeneratedTask] = useState<GeneratedTask | null>(null)
   const lastCommandRef = useRef('')
   const conversationRequestRef = useRef(false)
   const discoveryRequestRef = useRef(false)
@@ -243,7 +245,7 @@ function RaastaApp() {
       setTaskGenerationPending(false)
       if (generated.clarification_required) {
         const question = generated.clarification_question ?? 'Could you tell me a little more about the task?'
-        setTaskDraft(null)
+        setGeneratedTask(null)
         setDiscoverySource('Groq AI · clarification')
         setResponse(question)
         setError('')
@@ -253,7 +255,7 @@ function RaastaApp() {
         return
       }
 
-      setTaskDraft(generated)
+      setGeneratedTask(createGeneratedTask(generated))
       setDiscoverySource('Groq AI task plan · illustrative guidance')
       setResponse('')
       setError('')
@@ -511,7 +513,7 @@ function RaastaApp() {
     adapterRef.current?.stopSpeaking()
     setPendingAISuggestion(null)
     setRetryQuery(null)
-    setTaskDraft(null)
+    setGeneratedTask(null)
     const selected = journeyStore.activateJourney(id)
     if (!selected) return
     setJourney({ ...selected, steps: [...selected.steps] })
@@ -529,7 +531,7 @@ function RaastaApp() {
     adapterRef.current?.stopSpeaking()
     setPendingAISuggestion(null)
     setRetryQuery(null)
-    setTaskDraft(null)
+    setGeneratedTask(null)
     setJourney(null)
     setConversation([])
     setConversationOpen(false)
@@ -620,27 +622,13 @@ function RaastaApp() {
             <button className="secondary-button" type="button" onClick={() => openJourney(item.id)}>{item.status === 'complete' ? 'Review journey' : 'Continue journey'}</button>
           </li>
         })}</ul>}
-      </section> : !journey && taskDraft ? <section className="task-preview" aria-labelledby="task-preview-title">
-        <div className="task-preview-heading">
-          <div>
-            <p className="eyebrow">{taskDraft.task_category.replaceAll('_', ' ')} · AI-generated starting guide</p>
-            <h1 id="task-preview-title">{taskDraft.task_title}</h1>
-            <p className="workspace-intro">{taskDraft.task_description}</p>
-          </div>
-          <button className="secondary-button" type="button" onClick={startNewJourney}>New request</button>
-        </div>
-        <p className="task-original"><span>Your request</span> “{taskDraft.original_user_request}”</p>
-        <h2 className="task-checkpoints-title">Suggested checkpoints</h2>
-        <ol className="task-checkpoints">{taskDraft.checkpoints.map((checkpoint, index) => (
-          <li className="task-checkpoint" key={`${index}-${checkpoint.title}`}>
-            <span className="task-checkpoint-number" aria-hidden="true">{index + 1}</span>
-            <div><h3>{checkpoint.title}</h3><p>{checkpoint.description}</p></div>
-          </li>
-        ))}</ol>
-        <p className="task-guidance-note" role="note">These AI-generated checkpoints are a starting point, not verified official instructions. Confirm current requirements with the relevant institution or government source.</p>
-        <p className="conversation-mode" role="status">{discoverySource}</p>
-        <button className="primary-button task-new-request" type="button" onClick={startNewJourney}>Describe another task</button>
-      </section> : !journey ? <section className="hero" aria-labelledby="page-title">
+      </section> : !journey && generatedTask ? <TaskWorkspace
+        task={generatedTask}
+        onToggleCheckpoint={(checkpointId) => setGeneratedTask((currentTask) => currentTask
+          ? toggleGeneratedCheckpoint(currentTask, checkpointId)
+          : currentTask)}
+        onStartNewTask={startNewJourney}
+      /> : !journey ? <section className="hero" aria-labelledby="page-title">
         <p className="eyebrow">A calmer way forward</p>
         <h1 id="page-title">What do you want to get done today?</h1>
         <p className="intro">Tell me in your own words. We’ll figure it out together.</p>

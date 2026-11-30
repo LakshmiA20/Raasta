@@ -198,10 +198,19 @@ The user-approved expansion preserves the existing demo login, Groq provider, vo
 
 ### Later phases
 
-3. Implement a reusable dynamic task workspace and independent checkpoint actions.
 4. Pass current-task and checkpoint context to the existing chatbot while retaining its safe action/confirmation path.
 5. Add separate task history and task-specific navigation.
 6. Prepare the PostgreSQL schema and server persistence integration without assuming credentials. Enforce per-user data access only after proper backend authentication is introduced; the current demo login is not sufficient.
 7. Run complete regression and end-to-end verification.
+
+### Phase 3A — Reusable dynamic task workspace
+
+- Open a valid generated task directly in a reusable workspace without an extra confirmation or preview screen.
+- Keep generated task and checkpoint state in memory, separate from the legacy bank `Journey` model and persistence.
+- Assign stable unique IDs to checkpoints, support completing and reopening each independently, and show calculated progress.
+- Let the user return to the landing page to describe another task.
+- Preserve the bank-address journey, including its chatbot, persistence, and checkpoint actions.
+
+**Verification gate:** task generation opens the workspace directly; checkpoint completion and reopening work; progress reflects completed checkpoints; generated tasks remain isolated from one another; the legacy bank-address flow remains unchanged; `npm test`, `npm run check`, and `npm run build` pass.
 
 Live institutional integrations, universal process coverage, guaranteed outcomes, and production infrastructure remain out of scope. The income-certificate journey remains deferred until the primary product flow is complete and verified.

@@ -22,6 +22,22 @@ export type TaskDraft = {
   clarification_question: string | null
 }
 
+export type GeneratedCheckpoint = {
+  id: string
+  title: string
+  description: string
+  completed: boolean
+}
+
+export type GeneratedTask = {
+  id: string
+  title: string
+  description: string
+  category: TaskCategory
+  originalRequest: string
+  checkpoints: GeneratedCheckpoint[]
+}
+
 export type JourneyStep = {
   id: string
   title: string

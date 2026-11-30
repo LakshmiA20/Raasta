@@ -6,11 +6,11 @@ Raasta is a voice-first procedural navigator for people in India who need help u
 
 ## Scope for this prototype
 
-The existing prototype's complete, curated journey is:
+The prototype includes a complete, curated bank address journey and a transient dynamic-task workspace:
 
 > “I need to update my address in my bank account.”
 
-The user starts by speaking, receives a bank address/KYC guidance journey, asks a follow-up question, updates progress by voice, and can return to the saved journey. Groq-backed dynamic task recognition is being added incrementally; generated plans are illustrative and do not yet have a persistent task workspace.
+The user can start by speaking, receive a bank address/KYC guidance journey, ask a follow-up question, update progress by voice, and return to the saved journey. A valid Groq-generated plan opens directly in a separate in-memory task workspace with independent, reversible checkpoint completion. Generated tasks are illustrative and are not persisted or connected to legacy journey history.
 
 ## Source authority
 

@@ -37,7 +37,7 @@ Required content:
 - One large microphone control, approximately 100–120px on mobile.
 - Small History navigation affordance.
 - No long list of journey cards or competing primary actions.
-- A clear task-generation result shows the generated title, description, category, and suggested checkpoints; generated guidance is visibly labeled illustrative.
+- A valid task-generation result opens a workspace directly, showing the generated title, description, category, suggested checkpoints, and their independent completion states; generated guidance is visibly labeled illustrative.
 - Ambiguous requests show one focused clarification question instead of a guessed task.
 
 The microphone must expose its current state and provide stop/cancel behavior once active. A typed fallback may appear only when speech is unsupported, denied, or explicitly selected.
@@ -52,6 +52,8 @@ Required content:
 - Checklist progress, with completion states that are easy to scan.
 - Persistent microphone near the bottom labelled “Ask Raasta anything”.
 - Optional suggested prompts as examples only; free-form speech must remain available.
+
+Generated tasks use a separate, transient workspace with an independent completion action for each checkpoint, visible overall progress, and a clear way to return to the dashboard and describe another task. This workspace does not use or alter the curated bank journey or its history.
 
 The workspace should not expose every procedural detail at once. Secondary explanations and evidence notes are progressively disclosed.
 

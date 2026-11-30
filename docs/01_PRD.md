@@ -29,7 +29,7 @@ The product is expanding to recognize other supported procedures, including bank
 
 ## Required product areas
 
-Voice-first task entry and typed fallback, generated task-plan preview, listening states, journey workspace, roadmap overlay, contextual assistance, history, persistence, language preference, safety messaging, responsive accessibility, and demo mode.
+Voice-first task entry and typed fallback, generated task workspace, listening states, curated journey workspace, roadmap overlay, contextual assistance, history, persistence, language preference, safety messaging, responsive accessibility, and demo mode.
 
 ## Non-goals
 
