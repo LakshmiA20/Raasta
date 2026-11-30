@@ -1,6 +1,8 @@
 # Raasta Mobile
 
-Expo Go-compatible React Native prototype for iOS and Android. This app calls the existing Raasta API; it does not contain an AI provider key or duplicate task-generation logic.
+React Native prototype for iOS and Android. This app calls the existing Raasta API; it does not contain an AI provider key or duplicate task-generation logic.
+
+Voice input uses the native iOS and Android speech recognizers through `expo-speech-recognition`. This native module is not included in Expo Go, so use a custom development build to run the app with voice input.
 
 ## Backend URL
 
@@ -21,15 +23,17 @@ From the repository root, start the existing backend in one terminal:
 npm run api
 ```
 
-Find the laptop's LAN IPv4 address with `ipconfig`. In a second PowerShell terminal:
+Find the laptop's LAN IPv4 address with `ipconfig`. In a second terminal, build and launch the app on Android:
 
 ```powershell
 Set-Location .\raasta-mobile
 $env:EXPO_PUBLIC_API_BASE_URL = "http://192.168.1.25:3000"
-npx expo start --lan
+npx expo run:android
 ```
 
-Replace `192.168.1.25` with the laptop's actual LAN IPv4 address. Scan the Expo QR code with **Expo Go** on either phone; both devices and the laptop should be on the same network. Allow Node.js through the laptop firewall for private networks if prompted.
+Replace `192.168.1.25` with the laptop's actual LAN IPv4 address. Android Studio and its Android SDK are required for the first native build. For iOS, run `npx expo run:ios` on macOS with Xcode installed.
+
+For later sessions, start the development server with `npx expo start --dev-client` and open the installed development build. Expo Go cannot load this app's native speech-recognition module.
 
 If needed, the Home screen also lets you enter or change the backend URL while the app is running.
 
@@ -38,4 +42,4 @@ If needed, the Home screen also lets you enter or change the backend URL while t
 - The Login screen is a demo entry point, not real authentication.
 - Task history and checkpoint state are stored locally on each device using AsyncStorage; they are not sent to a history API or synced.
 - AI-generated guidance is illustrative and should be checked against official sources.
-- Expo Go does not provide speech capture in this first text-input sprint.
+- The operating system's speech recognizer may require network access or an installed language model; availability varies by device and language.

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRaasta } from '../AppContext'
 import type { GeneratedTask } from '../types'
 import { ActionButton, AppCard, PageHeader, ui } from '../ui'
+import { VoiceInputButton } from '../components/VoiceInputButton'
 
 function taskProgress(task: GeneratedTask) {
   const completed = task.checkpoints.filter((checkpoint) => checkpoint.completed).length
@@ -86,17 +87,20 @@ export default function TaskScreen() {
               <Text style={ui.bodyText}>{item.text}</Text>
             </View>
           ))}
-          <TextInput
-            accessibilityLabel="Ask a question about this task"
-            style={[ui.textInput, ui.chatInput]}
-            value={chatText}
-            onChangeText={setChatText}
-            placeholder="What should I do next?"
-            placeholderTextColor="#83938A"
-            multiline
-            maxLength={1600}
-            editable={!chatLoading}
-          />
+          <View style={ui.voiceInputRow}>
+            <TextInput
+              accessibilityLabel="Ask a question about this task"
+              style={[ui.textInput, ui.chatInput, ui.voiceField]}
+              value={chatText}
+              onChangeText={setChatText}
+              placeholder="What should I do next?"
+              placeholderTextColor="#83938A"
+              multiline
+              maxLength={1600}
+              editable={!chatLoading}
+            />
+            <VoiceInputButton onTranscript={setChatText} disabled={chatLoading} />
+          </View>
           {error ? <Text accessibilityRole="alert" style={ui.errorText}>{error}</Text> : null}
           <ActionButton label={chatLoading ? 'Raasta is thinking…' : 'Send question'} disabled={chatLoading || !chatText.trim()} onPress={() => { void askQuestion() }} />
           {chatLoading ? <ActivityIndicator color="#1D5947" style={ui.loader} /> : null}

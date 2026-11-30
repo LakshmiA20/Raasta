@@ -3,6 +3,7 @@ import { useRaasta } from '../AppContext'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { ActionButton, AppCard, PageHeader, ui } from '../ui'
+import { VoiceInputButton } from '../components/VoiceInputButton'
 
 export default function HomeScreen() {
   const router = useRouter()
@@ -38,18 +39,21 @@ export default function HomeScreen() {
 
         <AppCard>
           <Text style={ui.fieldLabel}>Your goal</Text>
-          <TextInput
-            accessibilityLabel="Describe the task you want help with"
-            style={[ui.textInput, ui.goalInput]}
-            value={goal}
-            onChangeText={setGoal}
-            placeholder="For example: I need to update my address at the bank"
-            placeholderTextColor="#83938A"
-            multiline
-            maxLength={1600}
-            textAlignVertical="top"
-            editable={!loading}
-          />
+          <View style={ui.voiceInputRow}>
+            <TextInput
+              accessibilityLabel="Describe the task you want help with"
+              style={[ui.textInput, ui.goalInput, ui.voiceField]}
+              value={goal}
+              onChangeText={setGoal}
+              placeholder="For example: I need to update my address at the bank"
+              placeholderTextColor="#83938A"
+              multiline
+              maxLength={1600}
+              textAlignVertical="top"
+              editable={!loading}
+            />
+            <VoiceInputButton onTranscript={setGoal} disabled={loading} />
+          </View>
           <Text style={ui.helperText}>Please don’t include passwords, PINs, OTPs, or identity numbers.</Text>
           {error ? <Text accessibilityRole="alert" style={ui.errorText}>{error}</Text> : null}
           <ActionButton label={loading ? 'Preparing your guide…' : 'Create my task guide'} disabled={loading} onPress={() => { void submitGoal() }} />
