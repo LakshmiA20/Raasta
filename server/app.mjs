@@ -52,7 +52,7 @@ function safeProviderError(error) {
   return { status: 502, code: 'AI_PROVIDER_ERROR', error: 'Raasta AI is temporarily unavailable.' }
 }
 
-export async function handleChatPayload(body, { provider = null, apiKey = process.env.OPENAI_API_KEY } = {}) {
+export async function handleChatPayload(body, { provider = null, apiKey = process.env.GROQ_API_KEY } = {}) {
   const parsed = validateChatRequest(body)
   if (parsed.error) return { status: parsed.sensitive ? 422 : 400, body: { code: parsed.sensitive ? 'AI_SENSITIVE_INPUT' : 'INVALID_REQUEST', error: parsed.error } }
   if (!apiKey || !provider) {
@@ -70,7 +70,9 @@ export async function handleChatPayload(body, { provider = null, apiKey = proces
   }
 }
 
-export async function handleIntentPayload(body, { provider = null, apiKey = process.env.OPENAI_API_KEY } = {}) {
+export async function handleIntentPayload(body, { provider = null, apiKey = process.env.GROQ_API_KEY
+
+} = {}) {
   const parsed = validateIntentRequest(body)
   if (parsed.error) return { status: parsed.sensitive ? 422 : 400, body: { code: parsed.sensitive ? 'AI_SENSITIVE_INPUT' : 'INVALID_REQUEST', error: parsed.error } }
   if (!apiKey || !provider) return { status: 503, body: { code: 'AI_NOT_CONFIGURED', error: 'AI is not configured. Using local intent clarification.' } }
@@ -84,7 +86,7 @@ export async function handleIntentPayload(body, { provider = null, apiKey = proc
   }
 }
 
-export function createApiApp({ provider = null, apiKey = process.env.OPENAI_API_KEY, allowedOrigins = process.env.ALLOWED_ORIGINS } = {}) {
+export function createApiApp({ provider = null, apiKey = process.env.GROQ_API_KEY, allowedOrigins = process.env.ALLOWED_ORIGINS } = {}) {
   const app = express()
   const originList = Array.isArray(allowedOrigins)
     ? allowedOrigins

@@ -42,80 +42,152 @@ Use simple, concise language suitable for a spoken reply. Answer the latest mess
 The journey is illustrative and may not match a specific bank. Never invent or state as verified any bank-specific requirement, accepted document, fee, deadline, eligibility, approval, processing time, official outcome, or claim that you checked an official source. Say when you are uncertain and direct the user to confirm through their bank's official channel. Explain the supplied steps and why a user may need to check them. Do not ask for OTPs, PINs, passwords, account numbers, or banking credentials; tell the user not to share them.
 Do not say an action has been completed. You may propose a checklist or navigation action only when the user clearly requests it and the exact step is present in the supplied journey. The application will ask for confirmation before acting. For ambiguous action language, ask one short clarifying question and return no action suggestion. Never invent step IDs. Return only the requested structured response.`
 
-export class OpenAIProvider {
-  constructor({ apiKey, model = 'gpt-4o-mini', timeoutMs = 14_000, client } = {}) {
+
+export class GroqProvider {
+  constructor({
+    apiKey,
+    model = 'openai/gpt-oss-20b',
+    timeoutMs = 14000,
+    client
+  } = {}) {
     this.model = model
     this.timeoutMs = timeoutMs
-    this.client = client ?? new OpenAI({ apiKey, timeout: timeoutMs, maxRetries: 0 })
+
+    this.client = client ?? new OpenAI({
+      apiKey,
+      baseURL: 'https://api.groq.com/openai/v1',
+      timeout: timeoutMs,
+      maxRetries: 0
+    })
   }
 
-  async interpret(message, context) {
-    const response = await this.client.responses.create({
+  async getStructuredResponse({
+    instructions,
+    input,
+    schema,
+    schemaName,
+    maxTokens
+  }) {
+    const response = await this.client.chat.completions.create({
       model: this.model,
-      instructions: INSTRUCTIONS,
-      input: JSON.stringify({
-        latestUserMessage: message.replace(/\b\d{8,}\b/g, '[redacted number]'),
-        language: context.language,
-        interactionMode: context.interactionMode,
-        recentConversation: context.recentMessages
-          .filter((item) => !/\b(otp|one time password|pin|password|passcode|account number|credential|cvv|aadhaar|aadhar|passport number|passport no\.?|pan card|pan number|tax id|identity number)\b/i.test(item.text))
-          .map((item) => ({ ...item, text: item.text.replace(/\b\d{8,}\b/g, '[redacted number]') })),
-        journey: context.journey,
-      }),
-      text: { format: { type: 'json_schema', name: 'raasta_conversation', strict: true, schema: RESPONSE_SCHEMA } },
-      max_output_tokens: 360,
-      store: false,
+      messages: [
+        {
+          role: 'system',
+          content: instructions
+        },
+        {
+          role: 'user',
+          content: JSON.stringify(input)
+        }
+      ],
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: schemaName,
+          strict: true,
+          schema
+        }
+      },
+      max_tokens: maxTokens
     })
 
-    if (response.status !== 'completed' || !response.output_text) {
-      const error = new Error('The AI response was incomplete or refused.')
-      error.code = response.incomplete_details?.reason === 'max_output_tokens' ? 'AI_OUTPUT_TRUNCATED' : 'AI_EMPTY_OUTPUT'
+    const choice = response.choices?.[0]
+
+    if (
+      choice?.finish_reason === 'length' ||
+      !choice?.message?.content
+    ) {
+      const error = new Error('The AI response was incomplete.')
+      error.code = 'AI_OUTPUT_TRUNCATED'
       throw error
     }
 
     let output
+
     try {
-      output = JSON.parse(response.output_text)
+      output = JSON.parse(choice.message.content)
     } catch {
-      const error = new Error('The AI response did not contain valid structured data.')
+      const error = new Error('The AI response was not valid JSON.')
       error.code = 'AI_INVALID_OUTPUT'
       throw error
     }
+
+    return output
+  }
+
+  async interpret(message, context) {
+    const output = await this.getStructuredResponse({
+      instructions: INSTRUCTIONS,
+      schema: RESPONSE_SCHEMA,
+      schemaName: 'raasta_conversation',
+      maxTokens: 360,
+      input: {
+        latestUserMessage: message.replace(
+          /\b\d{8,}\b/g,
+          '[redacted number]'
+        ),
+        language: context.language,
+        interactionMode: context.interactionMode,
+        recentConversation: context.recentMessages
+          .filter((item) =>
+            !/\b(otp|one time password|pin|password|passcode|account number|credential|cvv|aadhaar|aadhar|passport number|passport no\.?|pan card|pan number|tax id|identity number)\b/i.test(item.text)
+          )
+          .map((item) => ({
+            ...item,
+            text: item.text.replace(
+              /\b\d{8,}\b/g,
+              '[redacted number]'
+            )
+          })),
+        journey: context.journey
+      }
+    })
+
     const validated = validateAIOutput(output, context.journey)
+
     if (!validated) {
-      const error = new Error('The AI response did not meet the response contract.')
+      const error = new Error(
+        'The AI response did not meet the response contract.'
+      )
       error.code = 'AI_INVALID_OUTPUT'
       throw error
     }
+
     return validated
   }
 
   async discoverIntent(message, language) {
-    const response = await this.client.responses.create({
-      model: this.model, instructions: INTENT_INSTRUCTIONS,
-      input: JSON.stringify({ message: message.replace(/\b\d{8,}\b/g, '[redacted number]'), language }),
-      text: { format: { type: 'json_schema', name: 'raasta_initial_intent', strict: true, schema: INTENT_SCHEMA } },
-      max_output_tokens: 220, store: false,
+    const output = await this.getStructuredResponse({
+      instructions: INTENT_INSTRUCTIONS,
+      schema: INTENT_SCHEMA,
+      schemaName: 'raasta_initial_intent',
+      maxTokens: 220,
+      input: {
+        message: message.replace(
+          /\b\d{8,}\b/g,
+          '[redacted number]'
+        ),
+        language
+      }
     })
-    if (response.status !== 'completed' || !response.output_text) {
-      const error = new Error('The AI intent response was incomplete.')
-      error.code = response.incomplete_details?.reason === 'max_output_tokens' ? 'AI_OUTPUT_TRUNCATED' : 'AI_EMPTY_OUTPUT'
-      throw error
-    }
-    let parsed
-    try { parsed = JSON.parse(response.output_text) } catch {
-      const error = new Error('The AI intent response was malformed.')
-      error.code = 'AI_INVALID_OUTPUT'
-      throw error
-    }
-    const validated = validateAIIntentOutput(parsed)
+
+    const validated = validateAIIntentOutput(output)
+
     if (!validated) {
-      const error = new Error('The AI intent response failed validation.')
+      const error = new Error(
+        'The AI intent response failed validation.'
+      )
       error.code = 'AI_INVALID_OUTPUT'
       throw error
     }
+
     return validated
   }
 }
 
-export { INTENT_INSTRUCTIONS, INTENT_SCHEMA, RESPONSE_SCHEMA, INSTRUCTIONS }
+export {
+  INTENT_INSTRUCTIONS,
+  INTENT_SCHEMA,
+  RESPONSE_SCHEMA,
+  INSTRUCTIONS
+}

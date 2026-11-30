@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleChatPayload, handleIntentPayload, makeChatRateLimiter } from './app.mjs'
 import { validateAIIntentOutput, validateAIOutput, validateChatRequest } from './chatContract.mjs'
-import { OpenAIProvider } from './openAIProvider.mjs'
+import { GroqProvider } from './openAIProvider.mjs'
 
 const makeJourney = () => ({
   id: 'journey-1',
@@ -82,33 +82,120 @@ test('backend keeps a valid response and drops an invented action step', () => {
   assert.equal(output.actionSuggestion, null)
 })
 
-test('provider uses configurable model, structured output, and non-stored response requests', async () => {
+
+test('provider uses configurable model, structured output, and Groq chat completions', async () => {
   let request
-  const client = { responses: { create: async (body) => {
-    request = body
-    return { status: 'completed', output_text: JSON.stringify({ message: 'Check with your bank.', intent: 'question', actionSuggestion: null }) }
-  } } }
-  const provider = new OpenAIProvider({ apiKey: 'test-only', model: 'test-model', client })
-  const result = await provider.interpret('What does this step mean?', {
-    journey: makeJourney(), recentMessages: [], language: 'en-IN', interactionMode: 'typed',
+
+  const client = {
+    chat: {
+      completions: {
+        create: async (body) => {
+          request = body
+          return {
+            choices: [{
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  message: 'Check with your bank.',
+                  intent: 'question',
+                  actionSuggestion: null
+                })
+              }
+            }]
+          }
+        }
+      }
+    }
+  }
+
+  const provider = new GroqProvider({
+    apiKey: 'test-only',
+    model: 'test-model',
+    client
   })
+
+  const result = await provider.interpret(
+    'What does this step mean?',
+    {
+      journey: makeJourney(),
+      recentMessages: [],
+      language: 'en-IN',
+      interactionMode: 'typed'
+    }
+  )
+
   assert.equal(result.message, 'Check with your bank.')
   assert.equal(request.model, 'test-model')
-  assert.equal(request.store, false)
-  assert.equal(request.text.format.type, 'json_schema')
+  assert.equal(request.response_format.type, 'json_schema')
+  assert.equal(request.response_format.json_schema.strict, true)
 })
+
+
 
 test('initial discovery provider requests strict structured output and rejects malformed JSON', async () => {
   let request
-  const validIntent = { intent: 'bank_address_update', matchedJourneyId: 'bank-address-update', confidence: 0.9, requiresClarification: false, clarificationQuestion: null, response: 'I can guide you through that.' }
-  const provider = new OpenAIProvider({ apiKey: 'test-only', client: { responses: { create: async (body) => { request = body; return { status: 'completed', output_text: JSON.stringify(validIntent) } } } } })
-  assert.equal((await provider.discoverIntent('My bank has my old address', 'en-IN')).matchedJourneyId, 'bank-address-update')
-  assert.equal(request.text.format.name, 'raasta_initial_intent')
-  assert.equal(request.text.format.strict, true)
-  assert.equal(request.store, false)
-  provider.client = { responses: { create: async () => ({ status: 'completed', output_text: '{broken' }) } }
-  await assert.rejects(provider.discoverIntent('I moved', 'en-IN'), { code: 'AI_INVALID_OUTPUT' })
+
+  const validIntent = {
+    intent: 'bank_address_update',
+    matchedJourneyId: 'bank-address-update',
+    confidence: 0.9,
+    requiresClarification: false,
+    clarificationQuestion: null,
+    response: 'I can guide you through that.'
+  }
+
+  const provider = new GroqProvider({
+    apiKey: 'test-only',
+    client: {
+      chat: {
+        completions: {
+          create: async (body) => {
+            request = body
+            return {
+              choices: [{
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify(validIntent)
+                }
+              }]
+            }
+          }
+        }
+      }
+    }
+  })
+
+  const result = await provider.discoverIntent(
+    'My bank has my old address',
+    'en-IN'
+  )
+
+  assert.equal(result.matchedJourneyId, 'bank-address-update')
+  assert.equal(
+    request.response_format.json_schema.name,
+    'raasta_initial_intent'
+  )
+  assert.equal(request.response_format.json_schema.strict, true)
+
+  provider.client = {
+    chat: {
+      completions: {
+        create: async () => ({
+          choices: [{
+            finish_reason: 'stop',
+            message: { content: '{broken' }
+          }]
+        })
+      }
+    }
+  }
+
+  await assert.rejects(
+    provider.discoverIntent('I moved', 'en-IN'),
+    { code: 'AI_INVALID_OUTPUT' }
+  )
 })
+
 
 test('missing API key returns an explicit fallback response without calling a provider', async () => {
   const result = await handleChatPayload(makeRequest(), { apiKey: '', provider: { interpret: async () => { throw new Error('must not be called') } } })
