@@ -1,5 +1,12 @@
 import type { AIConversationContext } from './AIProvider'
-import type { ConversationMessage, Journey, JourneyStep } from '../types'
+import type {
+  ConversationMessage,
+  GeneratedTask,
+  Journey,
+  JourneyStep,
+  TaskConversationContext,
+  TaskConversationMessage,
+} from '../types'
 import { containsSensitiveContent } from '../safety/sensitiveContent.ts'
 
 const LONG_NUMBER_PATTERN = /\b\d{8,}\b/g
@@ -22,6 +29,10 @@ function toStepContext(step: JourneyStep) {
 
 function sanitizeMessage(message: ConversationMessage): ConversationMessage {
   return { role: message.role, text: redactIdentifiers(message.text).slice(0, 1200) }
+}
+
+function sanitizeTaskMessage(message: TaskConversationMessage): TaskConversationMessage {
+  return { taskId: message.taskId, role: message.role, text: redactIdentifiers(message.text).slice(0, 1200) }
 }
 
 export function redactIdentifiers(text: string): string {
@@ -48,6 +59,33 @@ export function buildAIConversationContext(
       steps,
     },
     recentMessages: messages.filter((message) => !containsSensitiveMessage(message.text)).slice(-12).map(sanitizeMessage),
+    language,
+    interactionMode,
+  }
+}
+
+export function buildAITaskConversationContext(
+  task: GeneratedTask,
+  messages: TaskConversationMessage[],
+  language: string,
+  interactionMode: 'voice' | 'typed',
+): TaskConversationContext {
+  return {
+    taskId: task.id,
+    title: task.title,
+    description: task.description,
+    category: task.category,
+    originalUserRequest: task.originalRequest,
+    checkpoints: task.checkpoints.map((checkpoint) => ({
+      id: checkpoint.id,
+      title: checkpoint.title,
+      description: checkpoint.description,
+      completed: checkpoint.completed,
+    })),
+    recentMessages: messages
+      .filter((message) => message.taskId === task.id && !containsSensitiveMessage(message.text))
+      .slice(-12)
+      .map(sanitizeTaskMessage),
     language,
     interactionMode,
   }

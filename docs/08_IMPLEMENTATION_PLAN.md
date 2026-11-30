@@ -213,4 +213,13 @@ The user-approved expansion preserves the existing demo login, Groq provider, vo
 
 **Verification gate:** task generation opens the workspace directly; checkpoint completion and reopening work; progress reflects completed checkpoints; generated tasks remain isolated from one another; the legacy bank-address flow remains unchanged; `npm test`, `npm run check`, and `npm run build` pass.
 
+### Phase 4B1 — Task conversation and context foundation
+
+- Define task-specific conversation message, history, state, and task context types without reusing legacy journey conversation state.
+- Add an in-memory conversation store scoped by generated task ID.
+- Add a separate task context builder that includes the original request and checkpoint completion state, filters cross-task messages, and applies existing sensitive-content filtering and redaction.
+- Keep the legacy journey context builder and bank chatbot path unchanged; do not add UI, persistence, or API contract changes in this phase.
+
+**Verification gate:** focused tests cover per-task append/read/clear isolation, task context fields and completion state, bounded recent messages, cross-task exclusion, and sensitive-content filtering; full tests, TypeScript check, and production build pass.
+
 Live institutional integrations, universal process coverage, guaranteed outcomes, and production infrastructure remain out of scope. The income-certificate journey remains deferred until the primary product flow is complete and verified.

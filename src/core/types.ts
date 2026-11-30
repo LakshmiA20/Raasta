@@ -38,6 +38,31 @@ export type GeneratedTask = {
   checkpoints: GeneratedCheckpoint[]
 }
 
+export type TaskConversationMessage = {
+  taskId: GeneratedTask['id']
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export type TaskConversationHistory = TaskConversationMessage[]
+
+export type TaskConversationState = {
+  taskId: GeneratedTask['id']
+  messages: TaskConversationHistory
+}
+
+export type TaskConversationContext = {
+  taskId: GeneratedTask['id']
+  title: GeneratedTask['title']
+  description: GeneratedTask['description']
+  category: GeneratedTask['category']
+  originalUserRequest: GeneratedTask['originalRequest']
+  checkpoints: GeneratedTask['checkpoints']
+  recentMessages: TaskConversationHistory
+  language: string
+  interactionMode: 'voice' | 'typed'
+}
+
 export type JourneyStep = {
   id: string
   title: string
