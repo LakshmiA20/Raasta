@@ -1,5 +1,55 @@
 export const MAX_MESSAGE_LENGTH = 1600
 export const MAX_CONTEXT_BYTES = 24 * 1024
+const taskSensitiveMessagePattern = /\b(otp|one time password|pin|password|passcode|cvv|bank login|account number|credential|aadhaar\s+(?:number|no\.?)|aadhar\s+(?:number|no\.?)|passport\s+(?:number|no\.?)|pan\s+(?:number|no\.?))\b/i
+const taskCategories = new Set(['banking', 'government_id', 'application', 'licensing', 'other'])
+
+export function validateTaskGenerationRequest(body) {
+  if (!isRecord(body) || !boundedString(body.message, MAX_MESSAGE_LENGTH)) return { error: 'Task request must contain 1-1600 characters.' }
+  if (taskSensitiveMessagePattern.test(body.message) || /\b\d{8,}\b/.test(body.message)) {
+    return { error: 'Please remove account credentials or identifying numbers before asking Raasta.', sensitive: true }
+  }
+  if (!['en-IN', 'hi-IN'].includes(body.language)) return { error: 'Language is not supported.' }
+  if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_CONTEXT_BYTES) return { error: 'Request is too large.' }
+  return { value: { message: body.message.trim(), language: body.language } }
+}
+
+export function validateAITaskOutput(value) {
+  if (!isRecord(value)
+    || !['ready', 'clarification'].includes(value.status)
+    || typeof value.task_title !== 'string'
+    || value.task_title.length > 120
+    || typeof value.task_description !== 'string'
+    || value.task_description.length > 500
+    || !taskCategories.has(value.task_category)
+    || typeof value.original_user_request !== 'string'
+    || value.original_user_request.length > MAX_MESSAGE_LENGTH
+    || !Array.isArray(value.checkpoints)
+    || !(value.clarification_question === null || boundedString(value.clarification_question, 300))) return null
+
+  if (value.status === 'clarification') {
+    if (!boundedString(value.clarification_question, 300) || value.checkpoints.length !== 0) return null
+    return { status: 'clarification', task_title: '', task_description: '', task_category: value.task_category, original_user_request: value.original_user_request.trim(), checkpoints: [], clarification_question: value.clarification_question.trim() }
+  }
+
+  if (!boundedString(value.task_title, 120)
+    || !boundedString(value.task_description, 500)
+    || value.clarification_question !== null
+    || value.checkpoints.length < 3
+    || value.checkpoints.length > 8
+    || !value.checkpoints.every((checkpoint) => isRecord(checkpoint)
+      && boundedString(checkpoint.title, 160)
+      && boundedString(checkpoint.description, 500))) return null
+  return {
+    status: 'ready',
+    task_title: value.task_title.trim(),
+    task_description: value.task_description.trim(),
+    task_category: value.task_category,
+    original_user_request: value.original_user_request.trim(),
+    checkpoints: value.checkpoints.map((checkpoint) => ({ title: checkpoint.title.trim(), description: checkpoint.description.trim() })),
+    clarification_question: null,
+  }
+}
+
 export const validateIntentRequest = (body) => {
   if (!isRecord(body) || !boundedString(body.message, MAX_MESSAGE_LENGTH)) return { error: 'Message must contain 1-1600 characters.' }
   if (sensitiveMessagePattern.test(body.message)) return { error: 'Credential-related messages are not sent to the AI provider.', sensitive: true }

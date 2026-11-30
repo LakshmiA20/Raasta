@@ -37,6 +37,6 @@ The prior initial-entry path used a strict local keyword conjunction and had no 
 
 1. Start Docker Desktop and verify a fresh Compose build and no-key UI/API request.
 2. In Chrome or another browser that exposes Web Speech APIs, verify microphone permission, continuous follow-up, synthesis, cancel, and unsupported-language fallback.
-3. If enabling OpenAI, use a server-only key and run a non-sensitive smoke conversation; confirm provider response, timeout, and rate-limit behavior.
+3. If enabling Groq, use a server-only key and run a non-sensitive smoke conversation and task-generation request; confirm provider response, timeout, and rate-limit behavior.
 4. Run 3–5 participant sessions and record anonymized findings using `USER_TESTING_PLAN.md`.
 5. Address any P0/P1 findings before public deployment; do not describe the prototype as production-ready solely on the basis of automated checks.

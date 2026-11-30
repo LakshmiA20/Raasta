@@ -6,6 +6,8 @@ The optional Express API runs on Node 22. `POST /api/chat` is used only for cont
 
 `GET /api/health` reports service health and whether a provider is configured. It reveals no secrets.
 
+`POST /api/tasks/generate` accepts `{ message, language }` for a new task request. The server validates and bounds the request, rejects credential/identity-number content, asks the configured Groq provider for a strict structured result, and validates it before returning. A successful response is `{ mode: 'ai', task }`; `task` includes `status` (`ready` or `clarification`), `task_title`, `task_description`, `task_category` (`banking`, `government_id`, `application`, `licensing`, or `other`), `original_user_request`, `checkpoints` (3–8 title/description pairs for a ready plan), and `clarification_question`. The server preserves the exact submitted text as `original_user_request`; clarification results have no task plan. Generated checkpoint guidance is illustrative, not verified official procedure. This endpoint does not persist tasks.
+
 The chat route applies a bounded in-memory fixed-window limit of 60 requests per minute per observed client address and returns `429 AI_RATE_LIMITED` with `Retry-After` when exceeded. This protects the small prototype from accidental request bursts; the limit resets on restart and is not shared across API replicas. Behind the bundled Nginx proxy, requests may share the proxy's observed address, so this is not a production billing-abuse control.
 
 ## Request
@@ -65,10 +67,10 @@ Errors return a safe `{ code, error }` body, including `400 INVALID_REQUEST`, `4
 
 ## Provider configuration and CORS
 
-- `OPENAI_API_KEY`: server-only secret; never use a `VITE_` prefix.
-- `OPENAI_MODEL`: server-side model setting, default `gpt-4o-mini`.
-- `OPENAI_TIMEOUT_MS`: bounded server request timeout.
+- `GROQ_API_KEY`: server-only secret; never use a `VITE_` prefix.
+- `GROQ_MODEL`: server-side model setting, default `openai/gpt-oss-20b`.
+- `GROQ_TIMEOUT_MS`: bounded server request timeout.
 - `ALLOWED_ORIGINS`: comma-separated exact origins; no wildcard. Defaults permit the local Vite and Compose origins.
 - `VITE_API_BASE_URL`: public frontend base URL only, empty for same-origin `/api`.
 
-The provider uses [OpenAI's official Node SDK](https://github.com/openai/openai-node) with the [Responses API and structured JSON Schema output](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses), and sets `store: false`. No key is needed for local startup or fallback behavior.
+The provider uses the [OpenAI Node SDK](https://github.com/openai/openai-node) with Groq's OpenAI-compatible API and strict JSON Schema output. The browser never receives the Groq key. No key is needed for local startup or the existing bank address fallback.

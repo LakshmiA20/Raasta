@@ -1,5 +1,5 @@
 import express from 'express'
-import { MAX_CONTEXT_BYTES, validateAIIntentOutput, validateAIOutput, validateChatRequest, validateIntentRequest } from './chatContract.mjs'
+import { MAX_CONTEXT_BYTES, validateAIIntentOutput, validateAIOutput, validateAITaskOutput, validateChatRequest, validateIntentRequest, validateTaskGenerationRequest } from './chatContract.mjs'
 
 const DEFAULT_ORIGINS = ['http://localhost:4173', 'http://localhost:5173', 'http://127.0.0.1:4173', 'http://127.0.0.1:5173']
 
@@ -64,9 +64,37 @@ export async function handleChatPayload(body, { provider = null, apiKey = proces
     const validated = validateAIOutput(response, parsed.value.context.journey)
     if (!validated) return { status: 502, body: { code: 'AI_INVALID_RESPONSE', error: 'Raasta AI returned a response that could not be safely used.' } }
     return { status: 200, body: { mode: 'ai', response: validated } }
-  } catch (error) {
+    } catch (error) {
+    console.error('[Raasta AI] Chat provider failure:', {
+  name: error?.name,
+  code: error?.code,
+  status: error?.status,
+  message: error?.message,
+  errorBodyKeys:
+    error?.error && typeof error.error === 'object'
+      ? Object.keys(error.error)
+      : [],
+  providerCode: error?.error?.code,
+  providerType: error?.error?.type,
+  failedGenerationPresent:
+    typeof error?.error?.failed_generation === 'string',
+  failedGenerationLength:
+    typeof error?.error?.failed_generation === 'string'
+      ? error.error.failed_generation.length
+      : undefined,
+  requestId: error?.request_id,
+  failedGeneration:
+    error?.error?.failed_generation
+})
     const failure = safeProviderError(error)
-    return { status: failure.status, body: { code: failure.code, error: failure.error } }
+
+    return {
+      status: failure.status,
+      body: {
+        code: failure.code,
+        error: failure.error
+      }
+    }
   }
 }
 
@@ -80,6 +108,31 @@ export async function handleIntentPayload(body, { provider = null, apiKey = proc
     const output = validateAIIntentOutput(await provider.discoverIntent(parsed.value.message, parsed.value.language))
     if (!output) return { status: 502, body: { code: 'AI_INVALID_RESPONSE', error: 'Raasta AI returned an intent that could not be safely used.' } }
     return { status: 200, body: { mode: 'ai', response: output } }
+  } catch (error) {
+    const failure = safeProviderError(error)
+    return { status: failure.status, body: { code: failure.code, error: failure.error } }
+  }
+}
+
+export async function handleTaskGenerationPayload(body, { provider = null, apiKey = process.env.GROQ_API_KEY } = {}) {
+  const parsed = validateTaskGenerationRequest(body)
+  if (parsed.error) return { status: parsed.sensitive ? 422 : 400, body: { code: parsed.sensitive ? 'AI_SENSITIVE_INPUT' : 'INVALID_REQUEST', error: parsed.error } }
+  if (!apiKey || !provider) return { status: 503, body: { code: 'AI_NOT_CONFIGURED', error: 'Task generation is unavailable right now. Try the supported bank address guide or try again later.' } }
+
+  try {
+    const output = validateAITaskOutput(await provider.generateTask(parsed.value.message, parsed.value.language))
+    if (!output) return { status: 502, body: { code: 'AI_INVALID_RESPONSE', error: 'Raasta could not safely use the generated task plan. Please rephrase and try again.' } }
+    return {
+      status: 200,
+      body: {
+        mode: 'ai',
+        task: {
+          ...output,
+          original_user_request: parsed.value.message,
+          clarification_required: output.status === 'clarification',
+        },
+      },
+    }
   } catch (error) {
     const failure = safeProviderError(error)
     return { status: failure.status, body: { code: failure.code, error: failure.error } }
@@ -107,6 +160,10 @@ export function createApiApp({ provider = null, apiKey = process.env.GROQ_API_KE
   })
   app.post('/api/intent', rateLimit, async (req, res) => {
     const result = await handleIntentPayload(req.body, { provider, apiKey })
+    return res.status(result.status).json(result.body)
+  })
+  app.post('/api/tasks/generate', rateLimit, async (req, res) => {
+    const result = await handleTaskGenerationPayload(req.body, { provider, apiKey })
     return res.status(result.status).json(result.body)
   })
 

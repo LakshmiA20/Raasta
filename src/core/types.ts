@@ -10,6 +10,17 @@ export type VoiceState =
 export type JourneyStatus = 'active' | 'complete'
 export type StepStatus = 'upcoming' | 'current' | 'complete'
 export type ConversationMessage = { role: 'user' | 'raasta'; text: string }
+export type TaskCategory = 'banking' | 'government_id' | 'application' | 'licensing' | 'other'
+
+export type TaskDraft = {
+  task_title: string
+  task_description: string
+  task_category: TaskCategory
+  original_user_request: string
+  checkpoints: Array<{ title: string; description: string }>
+  clarification_required: boolean
+  clarification_question: string | null
+}
 
 export type JourneyStep = {
   id: string

@@ -2,15 +2,15 @@
 
 ## Purpose
 
-Raasta is a voice-first procedural navigator for people in India who need help understanding and working through banking or government paperwork. The product reduces confusion by turning a spoken goal into a calm, progressive journey with one current step, contextual help, and safe progress updates.
+Raasta is a voice-first procedural navigator for people in India who need help understanding real-world procedures. Users can describe a supported task in their own words; Raasta can generate an illustrative task plan, while the existing bank address journey remains the curated, deterministic fallback.
 
 ## Scope for this prototype
 
-The prototype demonstrates one end-to-end journey:
+The existing prototype's complete, curated journey is:
 
 > “I need to update my address in my bank account.”
 
-The user starts by speaking, receives a bank address/KYC guidance journey, asks a follow-up question, updates progress by voice, and can return to the saved journey. The income-certificate journey is secondary and must wait until the primary flow is complete, tested, and polished.
+The user starts by speaking, receives a bank address/KYC guidance journey, asks a follow-up question, updates progress by voice, and can return to the saved journey. Groq-backed dynamic task recognition is being added incrementally; generated plans are illustrative and do not yet have a persistent task workspace.
 
 ## Source authority
 
@@ -25,6 +25,8 @@ The brief is screenshot-derived and should be checked against the live competiti
 ## Confirmed product requirements
 
 - Spoken intent is the primary way to begin a procedure.
+- Users can describe a supported procedure in natural language and receive an AI-generated title, description, category, and suggested checkpoints.
+- Ambiguous requests need clarification; generated guidance must not be presented as verified institution-specific requirements.
 - Users can ask contextual questions without losing their journey.
 - Spoken progress updates can modify checklist state with confirmation or undo safeguards.
 - The workspace shows one current step, checklist progress, and a roadmap overlay.
@@ -39,7 +41,7 @@ The brief is screenshot-derived and should be checked against the live competiti
 - Deterministic local rules and curated procedure content for the critical demo path.
 - localStorage for prototype persistence.
 - Docker Compose from the beginning, with a frontend-first container path.
-- No authentication, database, microservices, or agent framework.
+- The current login remains a frontend-only demo gate and is not a security boundary. Production authentication and PostgreSQL task persistence are planned separately; no database or authentication service is introduced by the current task-generation phase.
 
 ## Repository map
 

@@ -2,7 +2,7 @@
 
 ## Persistence decision
 
-Use browser localStorage for the prototype. This satisfies journey history and reopening without introducing a database, authentication, server state, or deployment dependency. Persist only non-sensitive demo data.
+The current curated bank journey uses browser localStorage for history and reopening. Phase 2 generated task plans are transient previews and are not persisted. PostgreSQL schema and server-side task persistence are planned for a later phase; do not assume database credentials. The existing frontend demo login is not real authentication and cannot provide user-level data isolation.
 
 ## Runtime versus persisted state
 
@@ -55,7 +55,7 @@ type PersistedState = {
 
 Version 1 data is migrated on load by adding a description and an empty conversation when absent, then choosing the most recently updated active journey. Unsupported versions and malformed entries are ignored safely.
 
-The `category` is intentionally narrow until another journey is approved. Do not create a generic CMS or procedure database for the prototype.
+The persisted legacy journey category remains `bank-address-update` until the later task-persistence phase introduces the new task model. Do not migrate transient task drafts into the legacy journey store or imply that localStorage provides user-level access control.
 
 ## Primary journey seed
 

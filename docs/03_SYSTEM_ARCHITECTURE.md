@@ -30,7 +30,7 @@ flowchart TD
   Conversation -->|question / explanation| ClientProvider[HTTP AIProvider adapter]
   ClientProvider -->|POST /api/chat| API[Minimal Express API]
   API --> Validation[Request / response validation]
-  Validation --> OpenAI[OpenAI Responses API]
+  Validation --> Groq[Groq structured chat completions]
   Conversation -. unavailable / no key .-> Rules[Deterministic illustrative response engine]
   Actions --> JourneyStore
 ```
@@ -60,7 +60,7 @@ Own the no-key critical path:
 
 ### AI API and provider
 
-The Express API validates and bounds input, holds `OPENAI_API_KEY` server-side, calls a replaceable provider adapter, and validates the structured response. The OpenAI implementation uses the official Node SDK and Responses API. Missing configuration, timeout, rate limit, malformed output, and provider failure return safe errors; the client labels its deterministic response as demo guidance. Startup and meaningful prototype use do not require a key.
+The Express API validates and bounds input, holds `GROQ_API_KEY` server-side, calls a replaceable provider adapter, and validates structured responses for task generation and chat. The Groq adapter uses the OpenAI-compatible Node SDK. Missing configuration, timeout, rate limit, malformed output, and provider failure return safe errors; the client retains the deterministic bank address guide as a fallback. Startup and the existing bank demo do not require a key.
 
 ### Journey store
 
@@ -95,7 +95,7 @@ The frontend remains a static Vite build served by Nginx. Docker Compose runs th
 ## Explicit non-decisions
 
 - No database: localStorage is sufficient for the prototype.
-- No authentication: explicitly outside scope.
+- No production authentication: explicitly outside scope. A frontend-only demo login gate may be used for demonstrations, but it is not a security boundary and must not collect or persist credentials.
 - No live bank/government integrations: explicitly outside scope.
 - No multi-agent orchestration: unnecessary for one curated procedure.
-- The initial AI provider is OpenAI behind the replaceable `AIProvider` boundary. No external voice vendor is selected; browser speech APIs remain the voice implementation.
+- Groq is used behind the replaceable `AIProvider` boundary. No external voice vendor is selected; browser speech APIs remain the voice implementation.

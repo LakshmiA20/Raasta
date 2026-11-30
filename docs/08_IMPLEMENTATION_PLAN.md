@@ -120,7 +120,7 @@ The persistence/history Phase 6 gate above has already passed. The user has sepa
 
 ### Scope
 
-- Minimal Express API and server-side OpenAI provider using the existing provider boundary.
+- Minimal Express API and server-side Groq provider using the existing provider boundary.
 - One shared typed/voice contextual conversation handler.
 - Bounded, validated journey and conversation context with credential filtering/redaction.
 - Structured assistant responses and step-validated action suggestions.
@@ -182,6 +182,26 @@ This user-approved phase audits and hardens the existing primary journey. It doe
 
 **Gate:** all targeted intent examples must classify safely; unsupported and ambiguous inputs never create a journey; invalid/low-confidence AI output is rejected; no-key typed/voice-shared path remains usable; existing tests/build and Compose configuration pass. Live AI and browser voice results are reported separately.
 
-## Deferred scope
+## Approved incremental dynamic-task expansion
 
-The income-certificate journey, live institutional integrations, authentication, database persistence, broad multilingual coverage, and production infrastructure remain deferred. The income-certificate journey may begin only after the primary journey passes Phase 7 quality checks or an explicitly approved equivalent milestone.
+The user-approved expansion preserves the existing demo login, Groq provider, voice adapter, bank address workspace, chatbot, and local fallback. Complete one phase and its verification gate before starting the next.
+
+### Phase 2 — Dynamic task entry and generation (current)
+
+- Keep the demo login and present the task-entry landing page after login.
+- Accept voice and typed task requests through the same flow.
+- Add a strict Groq task-generation endpoint returning a dynamic title, description, category, original request, and checkpoint draft, or a clarification question.
+- Show a task-plan preview; do not persist a generated plan or imply it is a complete workspace.
+- Preserve the local bank address journey when task generation is unavailable and the request clearly matches it.
+
+**Gate:** focused API/provider and client-validation tests, full existing tests, TypeScript check, production build, Compose configuration, and browser smoke checks for generated preview, clarification/error, and the legacy bank fallback.
+
+### Later phases
+
+3. Implement a reusable dynamic task workspace and independent checkpoint actions.
+4. Pass current-task and checkpoint context to the existing chatbot while retaining its safe action/confirmation path.
+5. Add separate task history and task-specific navigation.
+6. Prepare the PostgreSQL schema and server persistence integration without assuming credentials. Enforce per-user data access only after proper backend authentication is introduced; the current demo login is not sufficient.
+7. Run complete regression and end-to-end verification.
+
+Live institutional integrations, universal process coverage, guaranteed outcomes, and production infrastructure remain out of scope. The income-certificate journey remains deferred until the primary product flow is complete and verified.

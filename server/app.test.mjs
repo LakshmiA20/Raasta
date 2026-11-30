@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { handleChatPayload, handleIntentPayload, makeChatRateLimiter } from './app.mjs'
-import { validateAIIntentOutput, validateAIOutput, validateChatRequest } from './chatContract.mjs'
-import { GroqProvider } from './openAIProvider.mjs'
+import { createApiApp, handleChatPayload, handleIntentPayload, handleTaskGenerationPayload, makeChatRateLimiter } from './app.mjs'
+import { validateAIIntentOutput, validateAIOutput, validateAITaskOutput, validateChatRequest, validateTaskGenerationRequest } from './chatContract.mjs'
+import { GroqProvider, TASK_INSTRUCTIONS } from './openAIProvider.mjs'
 
 const makeJourney = () => ({
   id: 'journey-1',
@@ -21,6 +21,89 @@ const makeRequest = (message = 'What does this step mean?') => ({
   context: { journey: makeJourney(), recentMessages: [], language: 'en-IN', interactionMode: 'typed' },
 })
 const makeIntentRequest = (message = 'I recently moved') => ({ message, language: 'en-IN' })
+const makeTaskRequest = (message = 'I want to open a savings account in SBI.') => ({ message, language: 'en-IN' })
+const makeGeneratedTask = (overrides = {}) => ({
+  status: 'ready',
+  task_title: 'Opening an SBI Savings Account',
+  task_description: 'Prepare to apply and verify current requirements with SBI.',
+  task_category: 'banking',
+  original_user_request: 'I want to open a savings account in SBI.',
+  checkpoints: [
+    { title: 'Choose an account type', description: 'Compare the available account options.' },
+    { title: 'Check current requirements', description: 'Confirm the latest requirements with SBI.' },
+    { title: 'Prepare an application', description: 'Use SBI’s official application channel.' },
+  ],
+  clarification_question: null,
+  ...overrides,
+})
+
+test('task generation validates requests and returns safe structured task drafts', async () => {
+  let received
+  const provider = { generateTask: async (message, language) => { received = { message, language }; return makeGeneratedTask() } }
+  const result = await handleTaskGenerationPayload(makeTaskRequest(), { apiKey: 'configured', provider })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.mode, 'ai')
+  assert.equal(result.body.task.task_title, 'Opening an SBI Savings Account')
+  assert.equal(result.body.task.original_user_request, makeTaskRequest().message)
+  assert.equal(result.body.task.clarification_required, false)
+  assert.equal(result.body.task.checkpoints.length, 3)
+  assert.deepEqual(received, { message: makeTaskRequest().message, language: 'en-IN' })
+
+  const missingProvider = await handleTaskGenerationPayload(makeTaskRequest(), { apiKey: '', provider: null })
+  assert.equal(missingProvider.status, 503)
+})
+
+test('task generation asks for clarification and rejects unsafe or malformed requests and output', async () => {
+  let called = false
+  const provider = { generateTask: async () => { called = true; return makeGeneratedTask() } }
+  assert.equal((await handleTaskGenerationPayload(makeTaskRequest('I need help applying.'), {
+    apiKey: 'configured',
+    provider: { generateTask: async (message) => makeGeneratedTask({
+      status: 'clarification',
+      task_title: '',
+      task_description: '',
+      checkpoints: [],
+      clarification_question: 'Which application do you mean?',
+      original_user_request: message,
+    }) },
+  })).body.task.clarification_required, true)
+  assert.equal((await handleTaskGenerationPayload(makeTaskRequest('Update my Aadhaar address; number 123456789012'), { apiKey: 'configured', provider })).status, 422)
+  assert.equal((await handleTaskGenerationPayload(makeTaskRequest(), { apiKey: 'configured', provider: { generateTask: async () => makeGeneratedTask({ task_category: 'invented' }) } })).status, 502)
+  assert.equal((await handleTaskGenerationPayload({ ...makeTaskRequest(), language: 'xx' }, { apiKey: 'configured', provider })).status, 400)
+  assert.equal(called, false)
+})
+
+test('task generation contract rejects mismatched or incomplete checkpoint plans', () => {
+  assert.equal(validateAITaskOutput(makeGeneratedTask({ task_category: 'other' })).task_category, 'other')
+  assert.equal(validateAITaskOutput(makeGeneratedTask({ checkpoints: [] })), null)
+  assert.equal(validateAITaskOutput(makeGeneratedTask({ checkpoints: [{ title: 'One', description: 'Too few.' }] })), null)
+  assert.ok(validateTaskGenerationRequest(makeTaskRequest('My password is secret')).sensitive)
+  assert.equal(validateTaskGenerationRequest(makeTaskRequest('I want to update my Aadhaar address.')).error, undefined)
+})
+
+test('task generation endpoint is exposed through the Express API', async () => {
+  const app = createApiApp({
+    apiKey: 'configured',
+    allowedOrigins: [],
+    provider: { generateTask: async (message) => makeGeneratedTask({ original_user_request: message }) },
+  })
+  const server = await new Promise((resolve) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener))
+  })
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tasks/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(makeTaskRequest()),
+    })
+    const body = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(body.mode, 'ai')
+    assert.equal(body.task.task_title, 'Opening an SBI Savings Account')
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }
+})
 
 test('initial intent endpoint handles missing key, validates supported output, and rejects malformed output', async () => {
   const missing = await handleIntentPayload(makeIntentRequest(), { apiKey: '', provider: null })
@@ -194,6 +277,33 @@ test('initial discovery provider requests strict structured output and rejects m
     provider.discoverIntent('I moved', 'en-IN'),
     { code: 'AI_INVALID_OUTPUT' }
   )
+})
+
+test('Groq generates a strict structured task plan without hardcoded titles', async () => {
+  let request
+  const taskOutput = makeGeneratedTask()
+  const provider = new GroqProvider({
+    apiKey: 'test-only',
+    client: {
+      chat: {
+        completions: {
+          create: async (body) => {
+            request = body
+            return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(taskOutput) } }] }
+          },
+        },
+      },
+    },
+  })
+
+  const result = await provider.generateTask(makeTaskRequest().message, 'en-IN')
+  assert.equal(result.task_title, taskOutput.task_title)
+  assert.equal(result.original_user_request, makeTaskRequest().message)
+  assert.equal(result.checkpoints.length, 3)
+  assert.equal(request.response_format.json_schema.name, 'raasta_task_generation')
+  assert.equal(request.response_format.json_schema.strict, true)
+  assert.match(request.messages[0].content, /do not assume every request is banking-related/i)
+  assert.match(request.messages[0].content, /original_user_request exactly/i)
 })
 
 

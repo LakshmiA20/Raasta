@@ -7,6 +7,7 @@ Make a paperwork task feel understandable and manageable. The interface should f
 ## Design principles
 
 - One obvious next action.
+- The dashboard accepts a natural-language request by voice or typed fallback and does not show a fixed procedure before the user asks for it.
 - Progressive disclosure instead of showing the entire procedure at once.
 - One current step is prominent; upcoming details remain available through the roadmap.
 - Every voice state is visible in text and visually distinct.
@@ -36,6 +37,8 @@ Required content:
 - One large microphone control, approximately 100–120px on mobile.
 - Small History navigation affordance.
 - No long list of journey cards or competing primary actions.
+- A clear task-generation result shows the generated title, description, category, and suggested checkpoints; generated guidance is visibly labeled illustrative.
+- Ambiguous requests show one focused clarification question instead of a guessed task.
 
 The microphone must expose its current state and provide stop/cancel behavior once active. A typed fallback may appear only when speech is unsupported, denied, or explicitly selected.
 

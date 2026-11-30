@@ -55,9 +55,11 @@ Only the journey store commits `journey-created` or an accepted `proposed-update
 
 The deterministic path remains the no-key and failure fallback for the core demo. It uses local rules and curated content:
 
-Initial journey discovery first applies local semantic cues. Clear matches and clearly unsupported procedures are resolved locally. Ambiguous requests may use the optional `POST /api/intent` provider path, which receives only a bounded, non-sensitive message and supported language. Its strict response includes `intent`, `matchedJourneyId`, `confidence`, `requiresClarification`, `clarificationQuestion`, and a concise `response`. The only accepted match is `bank-address-update`; the browser requires confidence of at least 0.78 and no clarification request before creating a journey. The app itself creates the journey through `JourneyStore`. Invalid, low-confidence, unavailable, sensitive, or no-key cases stay in clarification/local handling and cannot start an inferred journey. The UI labels AI recognition, local demo recognition, and AI-unavailable fallback separately. Voice and typed entry share this same path.
+Voice and typed task entry share the `POST /api/tasks/generate` path. The endpoint accepts a bounded, non-sensitive message and supported language; strict structured output supplies a dynamic title, description, category, original request, and 3–8 checkpoint suggestions, or one clarification question with no plan. The backend and frontend validate the result. Generated titles and checkpoints are not hardcoded and are labeled illustrative. No task is persisted or opened as a mutable workspace in the task-plan preview phase.
 
-- Address/KYC intent phrases such as “update my address in my bank account”.
+If generation is unavailable, the deterministic local path may open the existing bank address guide only when the request clearly matches it. Other requests remain on the landing page with an actionable error/clarification; the app must not silently create an unrelated bank task. The existing `/api/intent` path remains available for compatibility during the incremental migration.
+
+- Retain the curated bank address/KYC path as a no-key fallback.
 - Questions about address proof, form fields, submission, and next steps.
 - Progress phrases such as “I submitted my address proof”.
 
@@ -90,5 +92,7 @@ Fallback must not make the primary voice path fake when voice support exists.
 ## Safety
 
 Never collect OTPs, PINs, passwords, full account credentials, Aadhaar, PAN, passport numbers, or unnecessary personal identifiers. Do not guarantee eligibility, approval, processing time, or official outcome. Label illustrative guidance and recommend confirming institution- or location-specific requirements when uncertain.
+
+The frontend-only demo login is a narrow exception for its published mock password: compare it in the browser only, and never persist or transmit it. It is not a request for real account credentials or a security control.
 
 When configured, a user's non-sensitive journey question is sent to the server-side AI provider. Credential and named identity-number messages are handled locally by the deterministic safety response and are not sent to that provider. Long numeric strings are redacted. The API request sets `store: false`; conversation history remains bounded in browser storage according to the persistence specification, with sensitive-content filtering. Browser `localStorage` is not encrypted.

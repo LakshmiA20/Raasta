@@ -42,7 +42,7 @@ Root cause found in `App.processTranscript`: initial recognition was entirely lo
 | Context after switching journeys / restored conversation isolation | Source inspection | Each journey owns its conversation; pending sessions are invalidated on journey switch. No mounted-app integration test. |
 | Aadhaar/PAN/passport phrase handling | Frontend/backend/persistence unit tests | Named identity-number content is filtered locally and rejected by the API boundary. |
 | Long numeric strings | Context and persistence unit tests | Redacted before provider context and before local persistence. |
-| Secret exposure in frontend build | Built asset scan | No `OPENAI_API_KEY` or key-shaped `sk-…` string found in `dist`. Git history could not be audited because project files are untracked in the current workspace. |
+| Secret exposure in frontend build | Built asset scan | No server-only `GROQ_API_KEY` or key-shaped `gsk_…` string found in `dist`. Git history could not be audited because project files are untracked in the current workspace. |
 | Request volume | Rate-limiter unit test | 60 requests/minute per observed address, returns `429` and `Retry-After`, recovers after window. In-memory only; not distributed. |
 
 ## Voice interaction

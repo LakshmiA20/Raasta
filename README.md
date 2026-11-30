@@ -2,7 +2,7 @@
 
 Raasta is a voice-first procedural navigator for banking and government paperwork. It helps people describe what they need in their own words, understand a progressive journey, ask contextual questions, and update progress through speech.
 
-The Round 2 prototype focuses on one complete journey: guidance for updating a bank address/KYC record. It is a functional prototype, not a live bank integration.
+The existing bank address/KYC journey remains Raasta's curated end-to-end flow. The application is also beginning an incremental expansion to Groq-generated task plans for other supported procedures; generated checkpoint previews are illustrative, not live institutional guidance.
 
 ## Product and competition sources
 
@@ -13,7 +13,7 @@ The Round 2 prototype focuses on one complete journey: guidance for updating a b
 
 ## Current implementation status
 
-The prototype includes the mobile-first dashboard, browser voice input/output, deterministic address-update intent and fallback guidance, a journey workspace with checklist actions and undo, and local journey persistence with History/reopen. Contextual questions use an optional server-side OpenAI integration when configured. AI keys are not required to start or use the deterministic demo. The guide remains illustrative and does not connect to a bank.
+The prototype includes the mobile-first dashboard, browser voice input/output, deterministic address-update fallback guidance, a journey workspace with checklist actions and undo, and local journey persistence with History/reopen. Contextual questions and new task-plan generation use the optional server-side Groq integration when configured. AI keys are not required to start or use the existing bank address demo. Generated task plans are illustrative and do not connect to an institution.
 
 ## Architecture at a glance
 
@@ -22,7 +22,7 @@ flowchart LR
   UI[React + Vite] --> Voice[Browser voice adapter]
   UI --> Actions[Local journey actions]
   UI -->|/api/chat| API[Express API]
-  API --> Provider[OpenAI official Node SDK]
+  API --> Provider[Groq API via OpenAI-compatible Node SDK]
   Actions --> Store[Journey store]
   Store --> Local[(localStorage)]
   UI -. no key / failure .-> Rules[Deterministic demo answers]
@@ -35,9 +35,12 @@ Journeys, checklist state, the selected journey, language preference, and a boun
 ## Try the prototype
 
 1. Start Raasta with Vite or Docker Compose.
-2. Speak an address-update request, or choose **Use text instead** when voice is unavailable.
-3. Ask a question and update checklist progress in the journey workspace.
-4. Open **History** to review progress or continue a saved journey. **New journey** creates a separate entry.
+2. Sign in with the frontend-only demo credentials: `demo@raasta.com` / `raasta123`. This mock login does not send or persist the password; the demo session lasts for the current browser tab.
+3. Speak a task request, or choose **Type your request instead**. With Groq configured, Raasta creates a task title, description, category, and illustrative checkpoints; vague requests can receive a clarification question.
+4. If task generation is unavailable, clearly recognized bank address requests still open the existing local guide.
+5. The existing bank address workspace retains its chatbot, checklist actions, undo, and History/reopen.
+
+Sign Up is a non-functional “Coming soon” option. This login is only a demonstration gate, not authentication or a security control.
 
 The curated steps and answers are illustrative. Confirm bank-specific document and submission requirements through the bank's official channels.
 
@@ -62,7 +65,7 @@ npm run dev
 
 Open the local Vite URL shown in the terminal.
 
-Copy `.env.example` to `.env` to configure the API. Leave `OPENAI_API_KEY` blank to use fallback mode; add a key only to the untracked local `.env` to enable genuine AI replies. `OPENAI_API_KEY` is read only by the Node API. For direct cross-origin hosting, configure `ALLOWED_ORIGINS` with the exact frontend origin and set the public `VITE_API_BASE_URL` for the frontend build.
+Copy `.env.example` to `.env` to configure the API. Leave `GROQ_API_KEY` blank to use fallback mode; add a key only to the untracked local `.env` to enable Groq responses and task-plan generation. `GROQ_API_KEY` is read only by the Node API. For direct cross-origin hosting, configure `ALLOWED_ORIGINS` with the exact frontend origin and set the public `VITE_API_BASE_URL` for the frontend build.
 
 Useful checks:
 
@@ -89,7 +92,7 @@ Open http://localhost:4173.
 
 ## Safety boundaries
 
-Raasta must not request or store OTPs, PINs, passwords, full account credentials, Aadhaar, passport, PAN, or unnecessary personal identifiers. Credential and named identity-number messages are kept out of provider requests and excluded from local conversation storage; long numeric strings are redacted before persistence and provider transmission. Other contextual messages may be sent to OpenAI when a server key is configured. Local storage is not encrypted. Raasta must distinguish illustrative guidance from verified local requirements and must not guarantee eligibility, approval, timing, or official outcomes.
+Raasta must not request or store OTPs, PINs, passwords, full account credentials, Aadhaar, passport, PAN, or unnecessary personal identifiers. Credential and named identity-number messages are kept out of provider requests and excluded from local conversation storage; task generation rejects identifying numbers. Other task requests and contextual messages may be sent to Groq when a server key is configured. Local storage is not encrypted. Raasta must distinguish illustrative guidance from verified local requirements and must not guarantee eligibility, approval, timing, or official outcomes.
 
 ## Hackathon handoff
 

@@ -1,13 +1,12 @@
 import { type FormEvent, type MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { foundationCapabilities } from '../core/foundation'
 import { recognizeIntent } from '../core/intent/intentRecognizer'
-import { discoverInitialIntent } from '../core/intent/intentDiscovery'
 import type { VoiceCapabilities } from '../core/voice/VoiceAdapter'
 import { BrowserVoiceAdapter } from '../core/voice/BrowserVoiceAdapter'
 import { transitionVoiceState } from '../core/voice/voiceStateMachine'
-import type { VoiceState } from '../core/types'
+import type { Journey, TaskDraft, VoiceState } from '../core/types'
 import { InMemoryJourneyStore } from '../core/journey/InMemoryJourneyStore'
-import type { Journey } from '../core/types'
+import { isSensitiveTaskRequest } from '../core/ai/taskGeneration'
 import { respondToQuestion, type ConversationMessage } from '../core/conversation/responseEngine'
 import { recognizeJourneyAction } from '../core/journey/actionRecognizer'
 import { executeJourneyAction } from '../core/journey/actionExecutor'
@@ -16,6 +15,7 @@ import { HttpAIProvider, AIProviderError } from '../core/ai/HttpAIProvider'
 import type { AIProvider, AISuggestedAction } from '../core/ai/AIProvider'
 import { actionForSuggestion, isJourneySnapshotCurrent, validateAIResponse } from '../core/ai/responseValidation'
 import { buildAIConversationContext, containsSensitiveMessage, redactIdentifiers } from '../core/ai/contextBuilder'
+import { LoginPage } from './LoginPage'
 
 const languageOptions = [
   { code: 'en-IN', label: 'English' },
@@ -58,13 +58,38 @@ function HistoryIcon() {
   )
 }
 
+const demoSessionKey = 'raasta-demo-login'
+
+function hasDemoSession() {
+  try {
+    return window.sessionStorage.getItem(demoSessionKey) === 'authenticated'
+  } catch {
+    return false
+  }
+}
+
 export function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(hasDemoSession)
+
+  function handleLogin() {
+    try {
+      window.sessionStorage.setItem(demoSessionKey, 'authenticated')
+    } catch {
+      // Keep the frontend demo usable for the current page session.
+    }
+    setIsLoggedIn(true)
+  }
+
+  return isLoggedIn ? <RaastaApp /> : <LoginPage onLogin={handleLogin} />
+}
+
+function RaastaApp() {
   const persistenceRef = useRef<LocalStoragePersistenceAdapter | null>(null)
   if (!persistenceRef.current) persistenceRef.current = new LocalStoragePersistenceAdapter()
   const journeyStoreRef = useRef<InMemoryJourneyStore | null>(null)
   if (!journeyStoreRef.current) journeyStoreRef.current = new InMemoryJourneyStore(persistenceRef.current)
   const journeyStore = journeyStoreRef.current
-  const [journey, setJourney] = useState<Journey | null>(() => journeyStore.getCurrent())
+  const [journey, setJourney] = useState<Journey | null>(null)
   const [screen, setScreen] = useState<'dashboard' | 'history'>('dashboard')
   const [historyItems, setHistoryItems] = useState<Journey[]>(() => journeyStore.listJourneys())
   const [storageAvailable, setStorageAvailable] = useState(() => persistenceRef.current?.isAvailable ?? false)
@@ -80,6 +105,8 @@ export function App() {
   const [retryQuery, setRetryQuery] = useState<{ text: string; source: 'voice' | 'typed' } | null>(null)
   const [pendingAISuggestion, setPendingAISuggestion] = useState<{ action: AISuggestedAction; source: 'voice' | 'typed' } | null>(null)
   const [aiRequestPending, setAIRequestPending] = useState(false)
+  const [taskGenerationPending, setTaskGenerationPending] = useState(false)
+  const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null)
   const lastCommandRef = useRef('')
   const conversationRequestRef = useRef(false)
   const discoveryRequestRef = useRef(false)
@@ -96,7 +123,6 @@ export function App() {
   const [typedText, setTypedText] = useState('')
   const [inputMode, setInputMode] = useState<'voice' | 'typed'>('voice')
   const [selectedLanguage, setSelectedLanguage] = useState(() => journeyStore.getPreferences().language)
-  const [pendingClarification, setPendingClarification] = useState(false)
   const [discoverySource, setDiscoverySource] = useState('')
   const [capabilities, setCapabilities] = useState<VoiceCapabilities>({
     recognition: false,
@@ -181,7 +207,7 @@ export function App() {
     moveTo(finalState)
   }
 
-  async function processTranscript(text: string) {
+  async function processTranscript(text: string, source: 'voice' | 'typed' = 'voice') {
     const trimmedText = text.trim()
     if (!trimmedText) {
       setError('I did not hear anything. Please try again.')
@@ -191,58 +217,89 @@ export function App() {
     }
 
     setError('')
-    setTranscript(trimmedText)
-    moveTo('processing')
-
     if (journey) {
-      await handleConversationMessage(trimmedText, 'voice')
+      setTranscript(trimmedText)
+      moveTo('processing')
+      await handleConversationMessage(trimmedText, source)
       return
     }
     if (discoveryRequestRef.current) return
-    const affirmative = /\b(yes|yeah|correct|right|that is right|exactly|bank|account)\b/i.test(trimmedText)
-    const recognitionText = pendingClarification && affirmative
-      ? 'I want to update my address in my bank account'
-      : trimmedText
-    const localResult = recognizeIntent(recognitionText)
-    let result = localResult
-    let source = 'Local demo recognition'
-    if (localResult.kind === 'clarification' && !containsSensitiveMessage(recognitionText) && !discoveryRequestRef.current) {
-      discoveryRequestRef.current = true
-      const requestSession = discoverySessionRef.current
-      try {
-        const discovered = await discoverInitialIntent(recognitionText, selectedLanguage, aiProviderRef.current!)
-        if (requestSession !== discoverySessionRef.current) return
-        result = discovered.result
-        source = discovered.source === 'ai' ? 'AI intent recognition' : discovered.source === 'fallback' ? 'AI unavailable · local fallback' : 'Local demo recognition'
-      } finally {
-        if (requestSession === discoverySessionRef.current) discoveryRequestRef.current = false
-      }
-    } else if (localResult.kind === 'clarification' && containsSensitiveMessage(recognitionText)) {
-      source = 'Local safety response'
-    }
-    setDiscoverySource(source)
-
-    if (result.kind === 'recognized') {
-      setPendingClarification(false)
-      const activeJourney = journeyStore.createPrimaryJourney()
-      setJourney({ ...activeJourney, steps: [...activeJourney.steps] })
-      setConversation(activeJourney.conversation ?? [])
-      setHistoryItems(journeyStore.listJourneys())
-      setStorageAvailable(persistenceRef.current?.isAvailable ?? false)
-      await speakResponse(
-        result.response ?? 'I understand. You want to update the address linked to your bank account. I’ll keep that task ready for the next step.',
-        'idle',
-      )
+    if (isSensitiveTaskRequest(trimmedText)) {
+      setTranscript('')
+      setError('Please remove passwords, account credentials, and identifying numbers from your request.')
+      moveTo('error')
+      setInputMode('typed')
       return
     }
 
-    setPendingClarification(result.kind === 'clarification')
-    if (result.kind === 'unsupported') {
-      setError(result.reason)
-      await speakResponse(result.response, 'idle')
-    } else {
-      setError(result.reason)
-      await speakResponse(result.question, 'clarification')
+    setTranscript(trimmedText)
+    moveTo('processing')
+    discoveryRequestRef.current = true
+    const requestSession = discoverySessionRef.current
+    setTaskGenerationPending(true)
+    try {
+      const generated = await aiProviderRef.current!.generateTask(trimmedText, selectedLanguage)
+      if (requestSession !== discoverySessionRef.current) return
+      setTaskGenerationPending(false)
+      if (generated.clarification_required) {
+        const question = generated.clarification_question ?? 'Could you tell me a little more about the task?'
+        setTaskDraft(null)
+        setDiscoverySource('Groq AI · clarification')
+        setResponse(question)
+        setError('')
+        setInputMode('typed')
+        if (source === 'voice') await speakResponse(question, 'clarification')
+        else moveTo('clarification')
+        return
+      }
+
+      setTaskDraft(generated)
+      setDiscoverySource('Groq AI task plan · illustrative guidance')
+      setResponse('')
+      setError('')
+      if (source === 'voice') {
+        await speakResponse(`I’ve prepared a starting guide for ${generated.task_title}.`, 'idle')
+      } else {
+        moveTo('idle')
+      }
+    } catch (generationError) {
+      if (requestSession !== discoverySessionRef.current) return
+      const localResult = recognizeIntent(trimmedText)
+      if (localResult.kind === 'recognized') {
+        const activeJourney = journeyStore.createPrimaryJourney()
+        setJourney({ ...activeJourney, steps: [...activeJourney.steps] })
+        setConversation(activeJourney.conversation ?? [])
+        setHistoryItems(journeyStore.listJourneys())
+        setStorageAvailable(persistenceRef.current?.isAvailable ?? false)
+        setDiscoverySource('Local bank address guide · AI unavailable')
+        setResponse('AI task generation is unavailable, so I opened the existing illustrative bank address guide.')
+        setError('')
+        const fallbackNotice = 'AI task generation is unavailable, so I opened the existing illustrative bank address guide.'
+        if (source === 'voice') await speakResponse(fallbackNotice, 'idle')
+        else moveTo('idle')
+      } else {
+        const code = generationError instanceof AIProviderError ? generationError.code : 'AI_UNAVAILABLE'
+        const serviceNotice = code === 'AI_NOT_CONFIGURED'
+          ? 'Task generation is not configured. The existing bank address guide remains available.'
+          : code === 'AI_TIMEOUT'
+            ? 'Raasta took too long to prepare that task.'
+            : code === 'AI_INVALID_RESPONSE'
+              ? 'Raasta could not safely use that task plan.'
+              : 'Raasta could not reach task generation.'
+        setDiscoverySource('Task plan not generated')
+        setResponse('')
+        setError(localResult.kind === 'clarification'
+          ? `${localResult.question} ${serviceNotice} Please try again when AI task generation is available.`
+          : `${serviceNotice} Please try again in a moment.`)
+        if (source === 'voice') moveTo('clarification')
+        else moveTo('error')
+        setInputMode('typed')
+      }
+    } finally {
+      if (requestSession === discoverySessionRef.current) {
+        discoveryRequestRef.current = false
+        setTaskGenerationPending(false)
+      }
     }
   }
 
@@ -390,7 +447,7 @@ export function App() {
   }
 
   async function handleStartVoice() {
-    if (conversationRequestRef.current) return
+    if (conversationRequestRef.current || discoveryRequestRef.current) return
     setError('')
     setInputMode('voice')
     if (!capabilities.recognition) {
@@ -427,7 +484,6 @@ export function App() {
     setTranscript('')
     setResponse('')
     setError('')
-    setPendingClarification(false)
     setInputMode('voice')
     moveTo('idle')
   }
@@ -437,7 +493,7 @@ export function App() {
     const text = typedText.trim()
     if (!text) return
     setTypedText('')
-    void processTranscript(text)
+    void processTranscript(text, 'typed')
   }
 
   function refreshJourney() {
@@ -455,6 +511,7 @@ export function App() {
     adapterRef.current?.stopSpeaking()
     setPendingAISuggestion(null)
     setRetryQuery(null)
+    setTaskDraft(null)
     const selected = journeyStore.activateJourney(id)
     if (!selected) return
     setJourney({ ...selected, steps: [...selected.steps] })
@@ -472,6 +529,7 @@ export function App() {
     adapterRef.current?.stopSpeaking()
     setPendingAISuggestion(null)
     setRetryQuery(null)
+    setTaskDraft(null)
     setJourney(null)
     setConversation([])
     setConversationOpen(false)
@@ -479,6 +537,9 @@ export function App() {
     setTranscript('')
     setResponse('')
     setError('')
+    setDiscoverySource('')
+    setInputMode('voice')
+    moveTo('idle')
   }
 
   function selectLanguage(language: string) {
@@ -559,6 +620,26 @@ export function App() {
             <button className="secondary-button" type="button" onClick={() => openJourney(item.id)}>{item.status === 'complete' ? 'Review journey' : 'Continue journey'}</button>
           </li>
         })}</ul>}
+      </section> : !journey && taskDraft ? <section className="task-preview" aria-labelledby="task-preview-title">
+        <div className="task-preview-heading">
+          <div>
+            <p className="eyebrow">{taskDraft.task_category.replaceAll('_', ' ')} · AI-generated starting guide</p>
+            <h1 id="task-preview-title">{taskDraft.task_title}</h1>
+            <p className="workspace-intro">{taskDraft.task_description}</p>
+          </div>
+          <button className="secondary-button" type="button" onClick={startNewJourney}>New request</button>
+        </div>
+        <p className="task-original"><span>Your request</span> “{taskDraft.original_user_request}”</p>
+        <h2 className="task-checkpoints-title">Suggested checkpoints</h2>
+        <ol className="task-checkpoints">{taskDraft.checkpoints.map((checkpoint, index) => (
+          <li className="task-checkpoint" key={`${index}-${checkpoint.title}`}>
+            <span className="task-checkpoint-number" aria-hidden="true">{index + 1}</span>
+            <div><h3>{checkpoint.title}</h3><p>{checkpoint.description}</p></div>
+          </li>
+        ))}</ol>
+        <p className="task-guidance-note" role="note">These AI-generated checkpoints are a starting point, not verified official instructions. Confirm current requirements with the relevant institution or government source.</p>
+        <p className="conversation-mode" role="status">{discoverySource}</p>
+        <button className="primary-button task-new-request" type="button" onClick={startNewJourney}>Describe another task</button>
       </section> : !journey ? <section className="hero" aria-labelledby="page-title">
         <p className="eyebrow">A calmer way forward</p>
         <h1 id="page-title">What do you want to get done today?</h1>
@@ -586,6 +667,7 @@ export function App() {
           {response && <p className="response">{response}</p>}
           {discoverySource && response && <p className="conversation-mode" role="status">{discoverySource}</p>}
           {error && <p className="error-message">{error}</p>}
+          {taskGenerationPending && <p className="conversation-mode" role="status">Preparing your task guide…</p>}
         </div>
 
         {showTypedFallback && (
@@ -596,17 +678,18 @@ export function App() {
                 id="typed-request"
                 value={typedText}
                 onChange={(event) => setTypedText(event.target.value)}
-                placeholder="Describe what you need"
+                placeholder="What task would you like help with?"
                 autoComplete="off"
+                disabled={taskGenerationPending}
               />
-              <button type="submit">Send</button>
+              <button type="submit" disabled={taskGenerationPending}>Send</button>
             </div>
           </form>
         )}
 
         {canStartVoice && !showTypedFallback && (
           <button className="text-action" type="button" onClick={() => setInputMode('typed')}>
-            Use text instead
+            Type your request instead
           </button>
         )}
         {voiceState === 'listening' && (
